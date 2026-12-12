@@ -981,7 +981,7 @@ public final class TabBarComponent: Component {
             }
             var itemsLayout: TabBarItemsLayout
             if isSystemLayout {
-                itemsLayout = tabBarSystemItemsLayout(fittedItemWidths: titleWidths, availableLength: availableLength, hasAccessory: search != nil || SGSimpleSettings.shared.wideTabBar)
+                itemsLayout = tabBarSystemItemsLayout(fittedItemWidths: titleWidths, availableLength: availableLength, hasAccessory: SGSimpleSettings.shared.wideTabBar)
             } else {
                 itemsLayout = tabBarItemsLayout(axis: component.axis, isCompact: component.isCompact, unboundItemWidths: titleWidths.map { $0 + 10.0 * 2.0 }, availableLength: availableLength)
             }
@@ -1154,7 +1154,8 @@ public final class TabBarComponent: Component {
                 } else {
                     searchSize = CGSize(width: ayuBarHeight, height: ayuBarHeight)
                     size.width += ayuBarHeight + 8.0
-                    searchFrame = CGRect(origin: CGPoint(x: tabBarSearchButtonOrigin(tabsLength: tabsSize.width, availableLength: availableSize.width, buttonLength: searchSize.width, isCompact: component.isCompact && component.axis == .horizontal), y: 0.0), size: searchSize)
+                    let hugsItems = (component.isCompact && component.axis == .horizontal) || !SGSimpleSettings.shared.wideTabBar
+                    searchFrame = CGRect(origin: CGPoint(x: tabBarSearchButtonOrigin(tabsLength: tabsSize.width, availableLength: availableSize.width, buttonLength: searchSize.width, isCompact: hugsItems), y: 0.0), size: searchSize)
                 }
 
                 let searchView: NavigationSearchView
