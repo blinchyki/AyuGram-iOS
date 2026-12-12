@@ -72,6 +72,7 @@ final class AyuProfileDesignerContext: NSObject, UIGestureRecognizerDelegate {
     var serverPresenceTimer: SwiftSignalKit.Timer?
     let serverPresenceDisposable = MetaDisposable()
     var lastLayoutWidth: CGFloat = 0.0
+    var lastCollapseSignature = ""
     private var panMode: AyuProfileDesignerPanMode = .move
     private var panStartItem: AyuGramProfileLayoutItem?
     private var panStartKey: String?
@@ -410,6 +411,17 @@ extension ProfilePageCore {
         }
     }
 
+    private func ayuCardCollapseSignature() -> String {
+        guard let info = self.ayuDesigner.info else {
+            return ""
+        }
+        return AyuProfileDesignerContext.cardKeys.map { key -> String in
+            let item = info.layout[key] ?? .identity
+            let moved = key == "nowplaying" && (item.x != 0.0 || item.y != 0.0)
+            return "\(key):\(item.hidden && !info.designing):\(moved):\(item.scale)"
+        }.joined(separator: ",")
+    }
+
     private func ayuScheduleDesignerFastPass() {
         let designer = self.ayuDesigner
         if designer.fastPassScheduled {
@@ -429,6 +441,11 @@ extension ProfilePageCore {
                 self.ayuDesigner.lastLayoutWidth = currentWidth
                 self.pageMotion.inputsChanged()
                 return
+            }
+            let signature = self.ayuCardCollapseSignature()
+            if signature != self.ayuDesigner.lastCollapseSignature {
+                self.ayuDesigner.lastCollapseSignature = signature
+                self.host?.pageCoreNeedsUpdate(transition: .immediate)
             }
             let factor = self.ayuDesignFactor(scroll: self.pageScroller.offset, expand: self.pageMotion.state.expand)
             CATransaction.begin()
@@ -457,26 +474,11 @@ extension ProfilePageCore {
         let cards = self.ayuDesigner.info == nil ? [:] : (self.host?.pageCoreAyuDesignCards ?? [:])
         var active = Set<ObjectIdentifier>()
         var rects: [String: CGRect] = [:]
-        let designing = designer.info?.designing == true
-        let ordered = cards.sorted(by: { lhs, rhs in
-            let lhsY = lhs.value.convert(lhs.value.bounds, to: self.pageContentView).minY
-            let rhsY = rhs.value.convert(rhs.value.bounds, to: self.pageContentView).minY
-            return lhsY < rhsY
-        })
-        var collapsed: CGFloat = 0.0
-        for (key, view) in ordered {
+        for (key, view) in cards {
             var pose = self.ayuDesignPose(key, factor: factor)
             let height = view.bounds.height
             if height > 1.0 {
-                let item = designer.info?.layout[key] ?? .identity
-                let freed: CGFloat
-                if item.hidden && !designing {
-                    freed = (height + 16.0) * factor
-                } else {
-                    freed = height * (1.0 - pose.scale)
-                }
-                pose.offset.y -= collapsed + height * (1.0 - pose.scale) / 2.0
-                collapsed += freed
+                pose.offset.y -= height * (1.0 - pose.scale) / 2.0
             }
             let id = ObjectIdentifier(view)
             self.ayuDesignApply(view, pose: pose)

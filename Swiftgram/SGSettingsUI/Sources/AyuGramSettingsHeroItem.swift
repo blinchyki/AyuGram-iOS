@@ -102,7 +102,7 @@ private final class AyuGramSettingsHeroNode: ListViewItemNode {
     private let gradient = CAGradientLayer()
     private let glow = CAGradientLayer()
     private let iconBackground = UIView()
-    private let iconView = UIImageView()
+    private let iconView = AyuGramPlaneAnimationView(frame: CGRect())
     private let titleLabel = UILabel()
     private let statusLabel = UILabel()
     private let detailBackground = UIView()
@@ -127,10 +127,6 @@ private final class AyuGramSettingsHeroNode: ListViewItemNode {
 
         iconBackground.layer.cornerRadius = 18.0
         iconBackground.backgroundColor = UIColor.white.withAlphaComponent(0.16)
-        iconView.contentMode = .scaleAspectFit
-        iconView.image = ayuGramLargeIcon(size: 48.0)
-        iconView.layer.cornerRadius = 14.0
-        iconView.clipsToBounds = true
         card.addSubview(iconBackground)
         iconBackground.addSubview(iconView)
 

@@ -1722,21 +1722,39 @@ final class ProfileScreenComponent: Component {
                 self.updateHeaderColor(gradient: (View.colorExtent == .header && !ayuExtends && !ayuAmbient) ? ownGradient : nil, fade: headerColorFade, width: availableSize.width, transition: self.isSwitchingLook ? transition : .immediate)
                 self.ayuUpdateCover(peerId: ayuPeerId, coverMedia: ayuCoverMedia, backdropMedia: ayuBackdropMedia, extends: ayuExtends, ambient: ayuAmbient, style: ayuStyle, height: firstCardMinY, viewportSize: availableSize, isDark: theme.overallDarkAppearance, topInset: environment.statusBarHeight)
 
-                for (index, card) in leadingCards.enumerated() where index < layout.leadingCardFrames.count {
+                var ayuCollapsed: CGFloat = 0.0
+                var ayuLeadingFrames: [CGRect] = []
+                for (index, frame) in layout.leadingCardFrames.enumerated() {
+                    ayuLeadingFrames.append(frame.offsetBy(dx: 0.0, dy: -ayuCollapsed))
+                    var key: String?
+                    if index < leadingCards.count {
+                        key = leadingCards[index].id == "ayuNowPlaying" ? "nowplaying" : nil
+                    } else if self.personalChannelCardView != nil {
+                        key = "channel"
+                    }
+                    if let key {
+                        ayuCollapsed += self.ayuDesignFreedHeight(key: key, height: frame.height)
+                    }
+                }
+                for (index, card) in leadingCards.enumerated() where index < ayuLeadingFrames.count {
                     guard let view = self.leadingCardViews[card.id] else {
                         continue
                     }
-                    let frame = layout.leadingCardFrames[index]
+                    let frame = ayuLeadingFrames[index]
                     transition.setFrame(view: view, frame: frame)
                     view.update(size: frame.size, background: { cardBackground(frame.minY, $0) }, transition: transition)
                 }
-                if let view = self.personalChannelCardView, let frame = layout.leadingCardFrames.last, layout.leadingCardFrames.count == leadingCards.count + 1 {
+                if let view = self.personalChannelCardView, let frame = ayuLeadingFrames.last, ayuLeadingFrames.count == leadingCards.count + 1 {
                     transition.setFrame(view: view, frame: frame)
                     view.update(size: frame.size, background: { cardBackground(frame.minY, $0) }, transition: transition)
+                }
+                let ayuCardFrame = layout.cardFrame?.offsetBy(dx: 0.0, dy: -ayuCollapsed)
+                if let cardFrame = layout.cardFrame {
+                    ayuCollapsed += self.ayuDesignFreedHeight(key: "info", height: cardFrame.height)
                 }
 
-                var contentBottom = layout.contentBottom
-                if let cardFrame = layout.cardFrame {
+                var contentBottom = layout.contentBottom - ayuCollapsed
+                if let cardFrame = ayuCardFrame {
                     self.infoCardView.isHidden = false
                     transition.setFrame(view: self.infoCardView, frame: cardFrame)
                     self.infoCardView.update(size: cardFrame.size, background: { cardBackground(cardFrame.minY, $0) }, colors: cardColors, transition: transition)
@@ -1747,14 +1765,14 @@ final class ProfileScreenComponent: Component {
                 // one 16 pt below it (99 pt below the buttons' top when there is no card), a comment at the bottom of
                 // the card above it.
                 if !stackSections.isEmpty {
-                    let anchorY = layout.contentBottom - ProfileHeaderMetrics.contentBottomSpacing
+                    let anchorY = layout.contentBottom - ProfileHeaderMetrics.contentBottomSpacing - ayuCollapsed
                     let firstCardMinY: CGFloat
                     if let cardFrame = layout.cardFrame {
-                        firstCardMinY = cardFrame.maxY + ProfileScreenComponent.cardSpacing
+                        firstCardMinY = cardFrame.maxY + ProfileScreenComponent.cardSpacing - ayuCollapsed
                     } else if let lastLeadingFrame = layout.leadingCardFrames.last {
-                        firstCardMinY = lastLeadingFrame.maxY + ProfileScreenComponent.cardSpacing
+                        firstCardMinY = lastLeadingFrame.maxY + ProfileScreenComponent.cardSpacing - ayuCollapsed
                     } else {
-                        firstCardMinY = (layout.buttonFrames.first?.minY ?? layout.contentBottom) + ProfileHeaderMetrics.cardBelowButtonsTop
+                        firstCardMinY = (layout.buttonFrames.first?.minY ?? layout.contentBottom) + ProfileHeaderMetrics.cardBelowButtonsTop - ayuCollapsed
                     }
                     let footerStyle = ProfileSectionStackView.FooterStyle(color: pageGradient != nil ? cardColors.label : theme.list.freeTextColor, fontSize: component.presentationData.listsFontSize.itemListBaseHeaderFontSize, linkHighlightColor: cardColors.linkHighlight)
                     let stackHeight = self.sectionStackView.measure(sections: stackSections, width: cardWidth, firstCardGap: firstCardMinY - anchorY, cardSpacing: ProfileScreenComponent.cardSpacing, context: component.context, theme: theme, footerStyle: footerStyle, colors: cardColors, transition: transition)
@@ -1762,7 +1780,8 @@ final class ProfileScreenComponent: Component {
                     self.sectionStackView.isHidden = false
                     transition.setFrame(view: self.sectionStackView, frame: stackFrame)
                     self.sectionStackView.update(background: { cardBackground(stackFrame.minY, $0) }, colors: cardColors, transition: transition)
-                    contentBottom = max(contentBottom, stackFrame.maxY + ProfileHeaderMetrics.contentBottomSpacing)
+                    let ayuStackFreed = self.ayuDesignFreedHeight(key: "sections", height: stackFrame.height)
+                    contentBottom = max(contentBottom, stackFrame.maxY + ProfileHeaderMetrics.contentBottomSpacing - ayuStackFreed)
                 } else {
                     self.sectionStackView.isHidden = true
                 }
@@ -2598,6 +2617,19 @@ final class ProfileScreenComponent: Component {
 
         var pageCoreIslandAnchorView: UIView? {
             return self.buttonsView
+        }
+
+        func ayuDesignFreedHeight(key: String, height: CGFloat) -> CGFloat {
+            guard !self.isEditing, height > 1.0, let info = self.core.ayuDesigner.info, let item = info.layout[key] else {
+                return 0.0
+            }
+            if item.hidden && !info.designing {
+                return height + ProfileScreenComponent.cardSpacing
+            }
+            if key == "nowplaying" && (item.x != 0.0 || item.y != 0.0) {
+                return height + ProfileScreenComponent.cardSpacing
+            }
+            return height * (1.0 - CGFloat(max(0.1, item.scale)))
         }
 
         var pageCoreAyuDesignCards: [String: UIView] {
