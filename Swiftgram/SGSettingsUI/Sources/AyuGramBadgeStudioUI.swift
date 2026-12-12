@@ -38,6 +38,7 @@ private let ayuStudioSymbols: [String] = ["sparkles", "star.fill", "heart.fill",
 
 final class AyuBadgeStudioView: UIView, UIGestureRecognizerDelegate, PHPickerViewControllerDelegate, UIColorPickerViewControllerDelegate, UIDocumentPickerDelegate, UITextFieldDelegate {
     private var ayuLastTouchX: CGFloat = 0.0
+    private var classicPreview: String?
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         self.ayuLastTouchX = self.convert(point, to: nil).x
@@ -291,6 +292,7 @@ final class AyuBadgeStudioView: UIView, UIGestureRecognizerDelegate, PHPickerVie
         if self.document.name.trimmingCharacters(in: .whitespaces).isEmpty {
             self.document.name = self.L("Unnamed")
         }
+        self.classicPreview = nil
         let stored = AyuBadgeStore.shared.save(self.document)
         self.document = stored
         self.saved = stored
@@ -309,6 +311,7 @@ final class AyuBadgeStudioView: UIView, UIGestureRecognizerDelegate, PHPickerVie
     }
 
     private func open(_ document: AyuBadgeDocument, saved: AyuBadgeDocument?) {
+        self.classicPreview = nil
         self.document = document
         self.saved = saved
         self.initial = document
@@ -339,6 +342,7 @@ final class AyuBadgeStudioView: UIView, UIGestureRecognizerDelegate, PHPickerVie
     }
 
     private func pushUndo() {
+        self.classicPreview = nil
         self.undoStack.append(self.document)
         if self.undoStack.count > 80 {
             self.undoStack.removeFirst()
@@ -400,8 +404,16 @@ final class AyuBadgeStudioView: UIView, UIGestureRecognizerDelegate, PHPickerVie
         let zoom = self.zoom
         let size = CGSize(width: CGFloat(self.document.width) * zoom, height: CGFloat(self.document.height) * zoom)
         let center = CGPoint(x: self.canvas.bounds.midX, y: (self.canvas.bounds.height - 48.0) / 2.0 + 4.0)
-        self.badgeView.frame = CGRect(x: floor(center.x - size.width / 2.0), y: floor(center.y - size.height / 2.0), width: size.width, height: size.height)
-        self.badgeView.image = AyuBadgeRenderer.image(self.document, scale: zoom * UIScreen.main.scale, phase: self.renderPhase)
+        if let classic = self.classicPreview {
+            let image = ayuGramAppBadgeImage(style: classic, scale: zoom * UIScreen.main.scale)
+            let fit = image.size.width > 1.0 ? min(zoom, (self.canvas.bounds.width - 36.0) / image.size.width) : zoom
+            let classicSize = CGSize(width: image.size.width * fit, height: image.size.height * fit)
+            self.badgeView.frame = CGRect(x: floor(center.x - classicSize.width / 2.0), y: floor(center.y - classicSize.height / 2.0), width: classicSize.width, height: classicSize.height)
+            self.badgeView.image = image
+        } else {
+            self.badgeView.frame = CGRect(x: floor(center.x - size.width / 2.0), y: floor(center.y - size.height / 2.0), width: size.width, height: size.height)
+            self.badgeView.image = AyuBadgeRenderer.image(self.document, scale: zoom * UIScreen.main.scale, phase: self.renderPhase)
+        }
         let cutout = CGSize(width: 126.0 * zoom, height: 37.0 * zoom)
         self.cutoutLayer.path = UIBezierPath(roundedRect: CGRect(x: center.x - cutout.width / 2.0, y: center.y - zoom - cutout.height / 2.0, width: cutout.width, height: cutout.height), cornerRadius: cutout.height / 2.0).cgPath
         self.cutoutLayer.isHidden = !self.showCutout
@@ -557,6 +569,11 @@ final class AyuBadgeStudioView: UIView, UIGestureRecognizerDelegate, PHPickerVie
     }
 
     @objc private func canvasTap(_ recognizer: UITapGestureRecognizer) {
+        if self.classicPreview != nil {
+            self.classicPreview = nil
+            self.render()
+            return
+        }
         let point = self.canvasPoint(recognizer.location(in: self.canvas))
         self.select(AyuBadgeRenderer.hitTest(self.document, point: point, tolerance: 10.0 / self.zoom))
     }
@@ -1276,7 +1293,8 @@ final class AyuBadgeStudioView: UIView, UIGestureRecognizerDelegate, PHPickerVie
     }
 
     private func horizontalStrip(_ views: [UIView], height: CGFloat, inset: CGFloat = 0.0) -> UIView {
-        let strip = UIScrollView()
+        let strip = AyuStudioStripScrollView()
+        strip.canCancelContentTouches = true
         strip.showsHorizontalScrollIndicator = false
         strip.alwaysBounceHorizontal = true
         strip.delaysContentTouches = false
@@ -2288,6 +2306,8 @@ final class AyuBadgeStudioView: UIView, UIGestureRecognizerDelegate, PHPickerVie
                     return
                 }
                 SGSimpleSettings.shared.customAppBadge = style.name
+                self.classicPreview = style.name
+                self.selectedId = nil
                 self.selectionHaptic.selectionChanged()
                 if AyuGramPersonalization.shared.settings.appBadgeEnabled {
                     AyuGramPersonalization.shared.update { $0.appBadgeEnabled = false }
@@ -2295,9 +2315,16 @@ final class AyuBadgeStudioView: UIView, UIGestureRecognizerDelegate, PHPickerVie
                     NotificationCenter.default.post(name: AyuGramPersonalization.didChange, object: nil)
                 }
                 self.rebuild()
+                self.render()
             }, longPress: nil))
         }
         return self.horizontalStrip(tiles, height: 74.0)
+    }
+}
+
+private final class AyuStudioStripScrollView: UIScrollView {
+    override func touchesShouldCancel(in view: UIView) -> Bool {
+        return true
     }
 }
 
