@@ -122,6 +122,10 @@ public struct AyuBadgeDocument: Codable, Equatable {
     public var sparkleColor: String = "FFFFFF"
     public var effect: Int = 0
     public var speed: Double = 1.0
+    public var effectStrength: Double = 1.0
+    public var effectColor: String = ""
+    public var effectAngle: Double = 20.0
+    public var effectGap: Double = 0.38
     public var layers: [AyuBadgeLayer] = []
     public var updated: Double = 0.0
 
@@ -148,7 +152,7 @@ public struct AyuBadgeDocument: Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, width, height, corner, background, colors, angle, stops, border, borderColor, gloss, sparkles, sparkleColor, effect, speed, layers, updated
+        case id, name, width, height, corner, background, colors, angle, stops, border, borderColor, gloss, sparkles, sparkleColor, effect, speed, effectStrength, effectColor, effectAngle, effectGap, layers, updated
     }
 
     public init(from decoder: Decoder) throws {
@@ -171,6 +175,10 @@ public struct AyuBadgeDocument: Codable, Equatable {
         self.sparkleColor = c.ayuValue(.sparkleColor, "FFFFFF")
         self.effect = c.ayuValue(.effect, 0)
         self.speed = c.ayuValue(.speed, 1.0)
+        self.effectStrength = min(2.0, max(0.2, c.ayuValue(.effectStrength, 1.0)))
+        self.effectColor = c.ayuValue(.effectColor, "")
+        self.effectAngle = c.ayuValue(.effectAngle, 20.0)
+        self.effectGap = min(0.85, max(0.0, c.ayuValue(.effectGap, 0.38)))
         let layers: [AyuBadgeLayer] = c.ayuValue(.layers, [])
         self.layers = Array(layers.prefix(AyuBadgeDocument.maxLayers))
         self.updated = c.ayuValue(.updated, 0.0)

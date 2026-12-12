@@ -1505,6 +1505,11 @@
 "Ayu.BadgeStudio.AnimTwinkle" = "Искры";
 "Ayu.BadgeStudio.AnimFlow" = "Перелив";
 "Ayu.BadgeStudio.Speed" = "Скорость";
+"Ayu.BadgeStudio.AnimStrength" = "Сила";
+"Ayu.BadgeStudio.AnimColor" = "Цвет эффекта";
+"Ayu.BadgeStudio.AnimAngle" = "Наклон";
+"Ayu.BadgeStudio.AnimPause" = "Пауза между проходами";
+"Ayu.BadgeStudio.AnimCustomHint" = "Настрой эффект: силу, цвет (Авто — под цвет бейджа), а для блеска ещё наклон и паузу между проходами.";
 "Ayu.BadgeStudio.Hint" = "Бейдж прячется за Dynamic Island или вырезом (пунктир на превью), поэтому виден только на скриншотах и записи экрана. В режиме энергосбережения и при нагреве анимация замирает.";
 "Ayu.BadgeStudio.Saved" = "Бейдж сохранён и показан";
 "Ayu.BadgeStudio.Applied" = "Бейдж показан";

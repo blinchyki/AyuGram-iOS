@@ -269,7 +269,12 @@ public enum AyuBadgeRenderer {
                 var b: CGFloat = 0.0
                 var a: CGFloat = 0.0
                 if color.getHue(&h, saturation: &s, brightness: &b, alpha: &a) {
-                    color = UIColor(hue: (h + phase).truncatingRemainder(dividingBy: 1.0), saturation: s, brightness: b, alpha: a)
+                    let shift = document.effectStrength >= 1.95 ? phase : sin(phase * .pi * 2.0) * 0.18 * CGFloat(document.effectStrength)
+                    var hue = (h + shift).truncatingRemainder(dividingBy: 1.0)
+                    if hue < 0.0 {
+                        hue += 1.0
+                    }
+                    color = UIColor(hue: hue, saturation: s, brightness: b, alpha: a)
                 }
             }
             context.setFillColor(color.cgColor)
@@ -288,7 +293,7 @@ public enum AyuBadgeRenderer {
                 return
             }
             if document.effect == 4 {
-                let span = rect.width * 2.0
+                let span = rect.width * 2.0 / CGFloat(max(0.5, document.effectStrength))
                 let offset = -span * flow
                 context.drawLinearGradient(gradient, start: CGPoint(x: offset, y: 0.0), end: CGPoint(x: offset + span, y: rect.height * 0.4), options: [])
                 context.drawLinearGradient(gradient, start: CGPoint(x: offset + span, y: 0.0), end: CGPoint(x: offset + span * 2.0, y: rect.height * 0.4), options: [.drawsAfterEndLocation])
@@ -338,13 +343,13 @@ public enum AyuBadgeRenderer {
     private static func drawSparkles(_ document: AyuBadgeDocument, context: CGContext, phase: CGFloat?) {
         var count = document.sparkles
         if count == 0 && document.effect == 3 {
-            count = 10
+            count = max(3, Int((10.0 * document.effectStrength).rounded()))
         }
         guard count > 0 else {
             return
         }
         let rect = CGRect(x: 0.0, y: 0.0, width: CGFloat(document.width), height: CGFloat(document.height))
-        let color = ayuBadgeColor(hex: document.sparkleColor)
+        let color = ayuBadgeColor(hex: document.effect == 3 && !document.effectColor.isEmpty ? document.effectColor : document.sparkleColor)
         var seed: UInt32 = 0x41595547
         func next() -> CGFloat {
             seed = seed &* 1664525 &+ 1013904223
@@ -356,7 +361,8 @@ public enum AyuBadgeRenderer {
             let offset = next()
             var alpha: CGFloat = 0.85
             if document.effect == 3, let phase {
-                alpha = 0.15 + 0.85 * abs(sin((phase + offset) * .pi * 2.0))
+                let depth = min(1.0, 0.85 * CGFloat(document.effectStrength))
+                alpha = (1.0 - depth) + depth * abs(sin((phase + offset) * .pi * 2.0))
             }
             context.setFillColor(color.withAlphaComponent(alpha * color.cgColor.alpha).cgColor)
             if radius > 0.72 {
@@ -485,7 +491,10 @@ public enum AyuBadgeRenderer {
                     glow = 3.0
                     glowColor = ayuBadgeColor(hex: layer.kind == .image ? "FFFFFF" : layer.color)
                 }
-                glow *= 0.35 + 0.95 * pulse
+                if !document.effectColor.isEmpty {
+                    glowColor = ayuBadgeColor(hex: document.effectColor)
+                }
+                glow *= (0.35 + 0.95 * pulse) * CGFloat(document.effectStrength)
             }
             let target = CGRect(x: -size.width / 2.0, y: -size.height / 2.0, width: size.width, height: size.height)
             if shadow > 0.0 {
@@ -510,13 +519,17 @@ public enum AyuBadgeRenderer {
             context.restoreGState()
         }
         if document.effect == 1, let phase {
-            let progress = min(1.0, phase / 0.62)
-            let bandWidth = rect.width * 0.32
+            let active = max(0.15, 1.0 - CGFloat(document.effectGap))
+            let progress = min(1.0, phase / active)
+            let strength = CGFloat(document.effectStrength)
+            let bandWidth = rect.width * (0.18 + 0.14 * strength)
             let x = -bandWidth + (rect.width + bandWidth * 2.0) * progress
+            let shineColor = document.effectColor.isEmpty ? UIColor.white : ayuBadgeColor(hex: document.effectColor)
+            let peak = min(1.0, 0.55 * strength)
             context.saveGState()
             context.translateBy(x: x, y: rect.midY)
-            context.rotate(by: 0.35)
-            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [UIColor(white: 1.0, alpha: 0.0).cgColor, UIColor(white: 1.0, alpha: 0.55).cgColor, UIColor(white: 1.0, alpha: 0.0).cgColor] as CFArray, locations: [0.0, 0.5, 1.0]) {
+            context.rotate(by: CGFloat(document.effectAngle) * .pi / 180.0)
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [shineColor.withAlphaComponent(0.0).cgColor, shineColor.withAlphaComponent(peak).cgColor, shineColor.withAlphaComponent(0.0).cgColor] as CFArray, locations: [0.0, 0.5, 1.0]) {
                 context.setBlendMode(.plusLighter)
                 context.drawLinearGradient(gradient, start: CGPoint(x: -bandWidth / 2.0, y: 0.0), end: CGPoint(x: bandWidth / 2.0, y: 0.0), options: [])
             }
@@ -527,7 +540,7 @@ public enum AyuBadgeRenderer {
             let width = CGFloat(min(4.0, document.border))
             let inset = rect.insetBy(dx: width / 2.0, dy: width / 2.0)
             let radius = max(0.0, CGFloat(max(0.0, min(1.0, document.corner))) * rect.height / 2.0 - width / 2.0)
-            var color = ayuBadgeColor(hex: document.borderColor)
+            var color = ayuBadgeColor(hex: document.effect == 2 && !document.effectColor.isEmpty ? document.effectColor : document.borderColor)
             if document.effect == 2 {
                 color = color.withAlphaComponent(color.cgColor.alpha * (0.45 + 0.55 * pulse))
             }

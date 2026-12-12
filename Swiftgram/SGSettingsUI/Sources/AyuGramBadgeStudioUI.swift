@@ -102,7 +102,7 @@ final class AyuBadgeStudioView: UIView, UIGestureRecognizerDelegate, PHPickerVie
     private let moreButton = UIButton(type: .system)
     private let nameButton = UIButton(type: .system)
     private let scroll = UIScrollView()
-    private let stack = UIStackView()
+    private let stack = AyuStudioBleedStack()
     private let selectionHaptic = UISelectionFeedbackGenerator()
     private let impactHaptic = UIImpactFeedbackGenerator(style: .light)
 
@@ -1269,23 +1269,52 @@ final class AyuBadgeStudioView: UIView, UIGestureRecognizerDelegate, PHPickerVie
         row.axis = .horizontal
         row.spacing = 8.0
         row.distribution = .fillEqually
+        let dark = self.theme.overallDarkAppearance
         for (title, symbol, destructive, handler) in items {
-            let button = UIButton(type: .system)
-            var configuration = UIButton.Configuration.tinted()
-            configuration.title = title
-            configuration.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 13.0, weight: .semibold))
-            configuration.imagePlacement = .top
-            configuration.imagePadding = 4.0
-            configuration.cornerStyle = .medium
-            configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-                var outgoing = incoming
-                outgoing.font = ayuUIFont(12.0, .medium)
-                return outgoing
-            }
-            configuration.baseForegroundColor = destructive ? self.theme.list.itemDestructiveColor : self.theme.list.itemAccentColor
-            configuration.baseBackgroundColor = destructive ? self.theme.list.itemDestructiveColor : self.theme.list.itemAccentColor
-            button.configuration = configuration
-            button.addTarget(self.action { _ in
+            let tint = destructive ? self.theme.list.itemDestructiveColor : self.theme.list.itemAccentColor
+            let button = AyuStudioPressButton()
+            button.backgroundColor = self.theme.list.itemPrimaryTextColor.withAlphaComponent(dark ? 0.07 : 0.05)
+            button.layer.cornerRadius = 16.0
+            button.layer.cornerCurve = .continuous
+            button.accessibilityLabel = title
+            button.isAccessibilityElement = true
+            button.accessibilityTraits = .button
+            let bubble = UIView()
+            bubble.isUserInteractionEnabled = false
+            bubble.translatesAutoresizingMaskIntoConstraints = false
+            bubble.backgroundColor = tint.withAlphaComponent(dark ? 0.2 : 0.14)
+            bubble.layer.cornerRadius = 17.0
+            bubble.layer.cornerCurve = .continuous
+            let icon = UIImageView(image: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15.0, weight: .semibold)))
+            icon.tintColor = tint
+            icon.contentMode = .center
+            icon.translatesAutoresizingMaskIntoConstraints = false
+            bubble.addSubview(icon)
+            let label = UILabel()
+            label.isUserInteractionEnabled = false
+            label.translatesAutoresizingMaskIntoConstraints = false
+            label.text = title
+            label.font = ayuUIFont(11.0, .medium)
+            label.textColor = self.theme.list.itemPrimaryTextColor.withAlphaComponent(0.85)
+            label.textAlignment = .center
+            label.numberOfLines = 1
+            label.adjustsFontSizeToFitWidth = true
+            label.minimumScaleFactor = 0.7
+            button.addSubview(bubble)
+            button.addSubview(label)
+            NSLayoutConstraint.activate([
+                bubble.centerXAnchor.constraint(equalTo: button.centerXAnchor),
+                bubble.topAnchor.constraint(equalTo: button.topAnchor, constant: 9.0),
+                bubble.widthAnchor.constraint(equalToConstant: 34.0),
+                bubble.heightAnchor.constraint(equalToConstant: 34.0),
+                icon.centerXAnchor.constraint(equalTo: bubble.centerXAnchor),
+                icon.centerYAnchor.constraint(equalTo: bubble.centerYAnchor),
+                label.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 3.0),
+                label.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -3.0),
+                label.topAnchor.constraint(equalTo: bubble.bottomAnchor, constant: 5.0)
+            ])
+            button.addTarget(self.action { [weak self] _ in
+                self?.selectionHaptic.selectionChanged()
                 handler()
             }, action: #selector(AyuStudioAction.run(_:)), for: .touchUpInside)
             row.addArrangedSubview(button)
@@ -1298,7 +1327,21 @@ final class AyuBadgeStudioView: UIView, UIGestureRecognizerDelegate, PHPickerVie
             row.trailingAnchor.constraint(equalTo: container.trailingAnchor),
             row.topAnchor.constraint(equalTo: container.topAnchor, constant: 6.0),
             row.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -6.0),
-            row.heightAnchor.constraint(equalToConstant: 54.0)
+            row.heightAnchor.constraint(equalToConstant: 72.0)
+        ])
+        return container
+    }
+
+    private func bleedingStrip(_ views: [UIView], height: CGFloat) -> UIView {
+        let container = AyuStudioBleedView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+        let strip = self.horizontalStrip(views, height: height, inset: 16.0)
+        container.addSubview(strip)
+        NSLayoutConstraint.activate([
+            strip.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: -16.0),
+            strip.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: 16.0),
+            strip.topAnchor.constraint(equalTo: container.topAnchor),
+            strip.bottomAnchor.constraint(equalTo: container.bottomAnchor)
         ])
         return container
     }
@@ -2355,7 +2398,7 @@ final class AyuBadgeStudioView: UIView, UIGestureRecognizerDelegate, PHPickerVie
             tileView = view
             galleryTiles.append(view)
         }
-        self.stack.addArrangedSubview(self.horizontalStrip(galleryTiles, height: 74.0))
+        self.stack.addArrangedSubview(self.bleedingStrip(galleryTiles, height: 74.0))
 
 
         self.stack.addArrangedSubview(self.header(self.L("Layers")))
@@ -2419,7 +2462,28 @@ final class AyuBadgeStudioView: UIView, UIGestureRecognizerDelegate, PHPickerVie
                 self?.document.speed = value
             }))
         }
+        if self.document.effect != 0 {
+            animationRows.append(self.sliderRow(self.L("AnimStrength"), value: self.document.effectStrength, range: 0.2 ... 2.0, format: { AyuBadgeStudioView.percent($0) }, change: { [weak self] value in
+                self?.document.effectStrength = value
+            }))
+            animationRows.append(self.colorRow(self.L("AnimColor"), allowsNone: true, get: { [weak self] in
+                self?.document.effectColor ?? ""
+            }, set: { [weak self] hex in
+                self?.document.effectColor = hex
+            }))
+            if self.document.effect == 1 {
+                animationRows.append(self.sliderRow(self.L("AnimAngle"), value: self.document.effectAngle, range: -60.0 ... 60.0, format: { "\(Int($0.rounded()))°" }, change: { [weak self] value in
+                    self?.document.effectAngle = value
+                }))
+                animationRows.append(self.sliderRow(self.L("AnimPause"), value: self.document.effectGap, range: 0.0 ... 0.85, format: { AyuBadgeStudioView.percent($0) }, change: { [weak self] value in
+                    self?.document.effectGap = value
+                }))
+            }
+        }
         self.stack.addArrangedSubview(self.card(animationRows))
+        if self.document.effect != 0 {
+            self.stack.addArrangedSubview(self.footer(self.L("AnimCustomHint")))
+        }
         self.stack.addArrangedSubview(self.footer(self.L("Hint")))
 
         let extras = AyuBadgeRenderer.extraPresets()
@@ -2461,7 +2525,7 @@ final class AyuBadgeStudioView: UIView, UIGestureRecognizerDelegate, PHPickerVie
                 self.changed()
             }, longPress: nil))
         }
-        return self.horizontalStrip(tiles, height: 74.0)
+        return self.bleedingStrip(tiles, height: 74.0)
     }
 
     private func classicStrip(_ styles: [(name: String, title: String)], personal: AyuGramPersonalizationSettings) -> UIView {
@@ -2494,7 +2558,30 @@ final class AyuBadgeStudioView: UIView, UIGestureRecognizerDelegate, PHPickerVie
                 self.render()
             }, longPress: nil))
         }
-        return self.horizontalStrip(tiles, height: 74.0)
+        return self.bleedingStrip(tiles, height: 74.0)
+    }
+}
+
+private final class AyuStudioBleedStack: UIStackView {
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        return self.bounds.insetBy(dx: -16.0, dy: 0.0).contains(point)
+    }
+}
+
+private final class AyuStudioBleedView: UIView {
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        return self.bounds.insetBy(dx: -16.0, dy: 0.0).contains(point)
+    }
+}
+
+private final class AyuStudioPressButton: UIControl {
+    override var isHighlighted: Bool {
+        didSet {
+            UIView.animate(withDuration: 0.18, delay: 0.0, usingSpringWithDamping: 0.7, initialSpringVelocity: 0.0, options: [.allowUserInteraction, .beginFromCurrentState], animations: {
+                self.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.93, y: 0.93) : .identity
+                self.alpha = self.isHighlighted ? 0.85 : 1.0
+            })
+        }
     }
 }
 

@@ -1510,6 +1510,11 @@
 "Ayu.BadgeStudio.AnimTwinkle" = "Twinkle";
 "Ayu.BadgeStudio.AnimFlow" = "Flow";
 "Ayu.BadgeStudio.Speed" = "Speed";
+"Ayu.BadgeStudio.AnimStrength" = "Strength";
+"Ayu.BadgeStudio.AnimColor" = "Effect color";
+"Ayu.BadgeStudio.AnimAngle" = "Angle";
+"Ayu.BadgeStudio.AnimPause" = "Pause between passes";
+"Ayu.BadgeStudio.AnimCustomHint" = "Tune the effect: how strong it is, its color (Auto follows the badge) and, for Shine, the slant and the pause between passes.";
 "Ayu.BadgeStudio.Hint" = "The badge sits behind the Dynamic Island or the notch (the dashed outline), so you only see it on screenshots and screen recordings. Animation pauses in Low Power Mode and when the phone is hot.";
 "Ayu.BadgeStudio.Saved" = "Badge saved and shown";
 "Ayu.BadgeStudio.Applied" = "Badge shown";
