@@ -1482,6 +1482,10 @@
 "Ayu.BadgeStudio.BgColor" = "Цвет";
 "Ayu.BadgeStudio.BgGradient" = "Градиент";
 "Ayu.BadgeStudio.BgAurora" = "Аврора";
+"Ayu.BadgeStudio.BgGlass" = "Стекло";
+"Ayu.BadgeStudio.Colors" = "Цвета";
+"Ayu.BadgeStudio.GlassTint" = "Оттенок стекла";
+"Ayu.BadgeStudio.GlassTintAmount" = "Сила оттенка";
 "Ayu.BadgeStudio.ThirdColor" = "Третий цвет";
 "Ayu.BadgeStudio.Angle" = "Угол";
 "Ayu.BadgeStudio.Corners" = "Скругление";

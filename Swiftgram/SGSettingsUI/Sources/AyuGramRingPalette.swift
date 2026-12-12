@@ -858,6 +858,17 @@ final class AyuRingPaletteController: ViewController {
         return controller
     }
 
+    static func badgeGradient(presentationData: PresentationData, title: String, colors: [String], stops: [Double], opacity: Double, angle: Double, update: @escaping ([String], [Double], Double, Double) -> Void) -> AyuRingPaletteController {
+        return AyuRingPaletteController(presentationData: presentationData, makePalette: { theme, locale, accent in
+            let presets = AyuRingPaletteController.backgroundPresets.map { item in
+                AyuPalettePreset(key: item.0, label: i18n(item.0, locale), hexes: item.1)
+            }
+            return AyuRingPaletteView(theme: theme, locale: locale, accent: accent, title: title, shape: .linear, presets: presets, style: AyuRingPaletteView.customKey, colors: colors, stops: stops, opacity: opacity, angle: angle, onRemove: nil, commit: { _, colors, stops, opacity, angle in
+                update(colors, stops, opacity, angle)
+            })
+        })
+    }
+
     private static let backgroundPresets: [(String, [String])] = [
         ("Ayu.Effects.RingColor.Sunset", ["FF5E62", "FF9966"]),
         ("Ayu.Effects.RingColor.Ocean", ["1E3C72", "2A5298", "6DD5ED"]),

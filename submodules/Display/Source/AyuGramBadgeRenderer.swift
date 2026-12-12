@@ -276,10 +276,15 @@ public enum AyuBadgeRenderer {
             context.fill(rect)
         case 2:
             var list = colors.count >= 2 ? colors : [colors.first ?? .black, colors.first ?? .black]
+            var locations: [CGFloat]? = nil
             if document.effect == 4 {
                 list = list + list.reversed().dropFirst()
+            } else if colors.count >= 2 {
+                let pairs = zip(document.gradientStops, colors).sorted { $0.0 < $1.0 }
+                list = pairs.map { $0.1 }
+                locations = pairs.map { CGFloat($0.0) }
             }
-            guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: list.map { $0.cgColor } as CFArray, locations: nil) else {
+            guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: list.map { $0.cgColor } as CFArray, locations: locations) else {
                 return
             }
             if document.effect == 4 {
@@ -305,9 +310,29 @@ public enum AyuBadgeRenderer {
                     context.drawRadialGradient(gradient, startCenter: center, startRadius: 0.0, endCenter: center, endRadius: radius, options: [])
                 }
             }
+        case 4:
+            let tint = colors.first ?? UIColor(white: 1.0, alpha: 0.15)
+            context.setFillColor(tint.cgColor)
+            context.fill(rect)
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [UIColor(white: 1.0, alpha: 0.22).cgColor, UIColor(white: 1.0, alpha: 0.0).cgColor, UIColor(white: 1.0, alpha: 0.08).cgColor] as CFArray, locations: [0.0, 0.55, 1.0]) {
+                context.drawLinearGradient(gradient, start: CGPoint(x: 0.0, y: 0.0), end: CGPoint(x: 0.0, y: rect.height), options: [])
+            }
+            let radius = CGFloat(max(0.0, min(1.0, document.corner))) * rect.height / 2.0
+            context.setStrokeColor(UIColor(white: 1.0, alpha: 0.35).cgColor)
+            context.setLineWidth(0.6)
+            context.addPath(UIBezierPath(roundedRect: rect.insetBy(dx: 0.3, dy: 0.3), cornerRadius: max(0.0, radius - 0.3)).cgPath)
+            context.strokePath()
         default:
             break
         }
+    }
+
+    public static func glassShape(_ document: AyuBadgeDocument) -> (size: CGSize, cornerRadius: CGFloat)? {
+        guard document.background == 4 else {
+            return nil
+        }
+        let size = CGSize(width: CGFloat(document.width), height: CGFloat(document.height))
+        return (size, CGFloat(max(0.0, min(1.0, document.corner))) * size.height / 2.0)
     }
 
     private static func drawSparkles(_ document: AyuBadgeDocument, context: CGContext, phase: CGFloat?) {

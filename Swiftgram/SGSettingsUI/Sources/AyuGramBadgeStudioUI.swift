@@ -92,6 +92,7 @@ final class AyuBadgeStudioView: UIView, UIGestureRecognizerDelegate, PHPickerVie
     private let gridLayer = CAShapeLayer()
     private let cutoutLayer = CAShapeLayer()
     private let badgeView = UIImageView()
+    private let glassView = AyuGramBadgeGlassView(frame: CGRect())
     private let guideLayer = CAShapeLayer()
     private let selectionLayer = CAShapeLayer()
     private let undoButton = UIButton(type: .system)
@@ -106,6 +107,7 @@ final class AyuBadgeStudioView: UIView, UIGestureRecognizerDelegate, PHPickerVie
     private let impactHaptic = UIImpactFeedbackGenerator(style: .light)
 
     var present: ((UIViewController) -> Void)?
+    var openGradient: ((String, [String], [Double], Double, Double, @escaping ([String], [Double], Double, Double) -> Void) -> Void)?
     var toast: ((String) -> Void)?
 
     init(theme: PresentationTheme, locale: String) {
@@ -135,6 +137,8 @@ final class AyuBadgeStudioView: UIView, UIGestureRecognizerDelegate, PHPickerVie
         self.cutoutLayer.lineWidth = 1.0
         self.canvas.layer.addSublayer(self.cutoutLayer)
         self.badgeView.contentMode = .scaleToFill
+        self.glassView.isHidden = true
+        self.canvas.addSubview(self.glassView)
         self.canvas.addSubview(self.badgeView)
         self.guideLayer.strokeColor = UIColor(red: 1.0, green: 0.27, blue: 0.62, alpha: 0.9).cgColor
         self.guideLayer.lineWidth = 1.0
@@ -413,6 +417,13 @@ final class AyuBadgeStudioView: UIView, UIGestureRecognizerDelegate, PHPickerVie
         } else {
             self.badgeView.frame = CGRect(x: floor(center.x - size.width / 2.0), y: floor(center.y - size.height / 2.0), width: size.width, height: size.height)
             self.badgeView.image = AyuBadgeRenderer.image(self.document, scale: zoom * UIScreen.main.scale, phase: self.renderPhase)
+        }
+        if self.classicPreview == nil, let shape = AyuBadgeRenderer.glassShape(self.document) {
+            self.glassView.isHidden = false
+            self.glassView.frame = self.badgeView.frame
+            self.glassView.cornerRadius = shape.cornerRadius * zoom
+        } else {
+            self.glassView.isHidden = true
         }
         let cutout = CGSize(width: 126.0 * zoom, height: 37.0 * zoom)
         self.cutoutLayer.path = UIBezierPath(roundedRect: CGRect(x: center.x - cutout.width / 2.0, y: center.y - zoom - cutout.height / 2.0, width: cutout.width, height: cutout.height), cornerRadius: cutout.height / 2.0).cgPath
@@ -1341,7 +1352,7 @@ final class AyuBadgeStudioView: UIView, UIGestureRecognizerDelegate, PHPickerVie
                     button.backgroundColor = color
                 }
             } else {
-                button.setImage(UIImage(systemName: "eyedropper.halffull", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14.0, weight: .semibold)), for: .normal)
+                button.setImage(UIImage(systemName: "paintpalette.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14.0, weight: .semibold)), for: .normal)
                 button.tintColor = .white
             }
             return button
@@ -1367,8 +1378,8 @@ final class AyuBadgeStudioView: UIView, UIGestureRecognizerDelegate, PHPickerVie
             }
         }
         var hexes: [String?] = allowsNone ? [""] : []
-        hexes.append(contentsOf: ayuStudioPalette.map { Optional($0) })
         hexes.append(nil)
+        hexes.append(contentsOf: ayuStudioPalette.map { Optional($0) })
         for hex in hexes {
             let button = swatch(hex)
             buttons.append((button, hex))
@@ -2059,56 +2070,221 @@ final class AyuBadgeStudioView: UIView, UIGestureRecognizerDelegate, PHPickerVie
         return rows
     }
 
-    private func backgroundInspector() -> [UIView] {
-        var rows: [UIView] = []
-        rows.append(self.segmentedRow([self.L("BgNone"), self.L("BgColor"), self.L("BgGradient"), self.L("BgAurora")], selected: self.document.background, change: { [weak self] index in
+    private static func splitAlpha(_ hex: String) -> (String, Double) {
+        let clean = hex.trimmingCharacters(in: CharacterSet(charactersIn: "# ")).uppercased()
+        if clean.count == 8 {
+            let alpha = Double(UInt8(clean.suffix(2), radix: 16) ?? 255) / 255.0
+            return (String(clean.prefix(6)), alpha)
+        }
+        return (String(clean.prefix(6)), 1.0)
+    }
+
+    private static func joinAlpha(_ hex: String, _ alpha: Double) -> String {
+        let base = String(hex.uppercased().prefix(6))
+        if alpha >= 0.995 {
+            return base
+        }
+        return base + String(format: "%02X", max(0, min(255, Int((alpha * 255.0).rounded()))))
+    }
+
+    private func gradientRow(aurora: Bool) -> UIView {
+        let row = UIView()
+        let label = self.makeLabel(self.L("Colors") + " · \(self.document.colors.count)")
+        row.addSubview(label)
+        let bar = UIButton(type: .custom)
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        bar.layer.cornerRadius = 14.0
+        bar.layer.cornerCurve = .continuous
+        bar.clipsToBounds = true
+        bar.layer.borderWidth = 1.0
+        bar.layer.borderColor = self.theme.list.itemBlocksSeparatorColor.withAlphaComponent(0.6).cgColor
+        let gradient = CAGradientLayer()
+        gradient.startPoint = CGPoint(x: 0.0, y: 0.5)
+        gradient.endPoint = CGPoint(x: 1.0, y: 0.5)
+        bar.layer.addSublayer(gradient)
+        let pins = UIView()
+        pins.isUserInteractionEnabled = false
+        pins.translatesAutoresizingMaskIntoConstraints = false
+        bar.addSubview(pins)
+        let chevron = UIImageView(image: UIImage(systemName: "slider.horizontal.3", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14.0, weight: .semibold)))
+        chevron.translatesAutoresizingMaskIntoConstraints = false
+        chevron.tintColor = .white
+        chevron.layer.shadowColor = UIColor.black.cgColor
+        chevron.layer.shadowOpacity = 0.5
+        chevron.layer.shadowRadius = 2.0
+        chevron.layer.shadowOffset = .zero
+        bar.addSubview(chevron)
+        let update: () -> Void = { [weak self, weak bar, weak pins, weak label] in
+            guard let self, let bar, let pins else {
+                return
+            }
+            let pairs = zip(self.document.gradientStops, self.document.colors).sorted { $0.0 < $1.0 }
+            var colors = pairs.map { ayuBadgeColor(hex: $0.1).cgColor }
+            var locations = pairs.map { NSNumber(value: $0.0) }
+            if colors.count == 1 {
+                colors.append(colors[0])
+                locations = [0.0, 1.0]
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            gradient.frame = bar.bounds
+            gradient.colors = colors
+            gradient.locations = aurora ? nil : locations
+            CATransaction.commit()
+            label?.text = self.L("Colors") + " · \(self.document.colors.count)"
+            pins.subviews.forEach { $0.removeFromSuperview() }
+            if !aurora {
+                let width = max(1.0, bar.bounds.width - 24.0)
+                for (stop, hex) in pairs {
+                    let pin = UIView(frame: CGRect(x: 12.0 + width * CGFloat(stop) - 7.0, y: (bar.bounds.height - 14.0) / 2.0, width: 14.0, height: 14.0))
+                    pin.backgroundColor = ayuBadgeColor(hex: hex).withAlphaComponent(1.0)
+                    pin.layer.cornerRadius = 7.0
+                    pin.layer.borderWidth = 2.0
+                    pin.layer.borderColor = UIColor.white.cgColor
+                    pin.layer.shadowColor = UIColor.black.cgColor
+                    pin.layer.shadowOpacity = 0.35
+                    pin.layer.shadowRadius = 2.0
+                    pin.layer.shadowOffset = .zero
+                    pins.addSubview(pin)
+                }
+            }
+        }
+        let host = AyuStudioLayoutHook(frame: CGRect())
+        host.translatesAutoresizingMaskIntoConstraints = false
+        host.isUserInteractionEnabled = false
+        host.onLayout = update
+        bar.addSubview(host)
+        bar.addTarget(self.action { [weak self] _ in
             guard let self else {
                 return
             }
+            var bases: [String] = []
+            var alpha = 1.0
+            for hex in self.document.colors {
+                let split = AyuBadgeStudioView.splitAlpha(hex)
+                bases.append(split.0)
+                alpha = min(alpha, split.1)
+            }
+            if bases.count < 2 {
+                bases.append(bases.first ?? "5B3FA8")
+            }
+            var stops = self.document.gradientStops
+            if stops.count != bases.count {
+                stops = (0 ..< bases.count).map { Double($0) / Double(bases.count - 1) }
+            }
+            self.pushUndo()
+            self.selectionHaptic.selectionChanged()
+            self.openGradient?(self.L(aurora ? "BgAurora" : "BgGradient"), bases, stops, alpha, self.document.angle, { [weak self] colors, stops, opacity, angle in
+                guard let self, colors.count >= 2 else {
+                    return
+                }
+                let limited = Array(zip(colors, stops).prefix(AyuBadgeDocument.maxColors))
+                self.document.colors = limited.map { AyuBadgeStudioView.joinAlpha($0.0, opacity) }
+                self.document.stops = limited.map { ($0.1 * 1000.0).rounded() / 1000.0 }
+                if !aurora {
+                    self.document.angle = angle
+                }
+                update()
+                self.changed()
+            })
+        }, action: #selector(AyuStudioAction.run(_:)), for: .touchUpInside)
+        row.addSubview(bar)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: row.leadingAnchor),
+            label.topAnchor.constraint(equalTo: row.topAnchor, constant: 8.0),
+            bar.leadingAnchor.constraint(equalTo: row.leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: row.trailingAnchor),
+            bar.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 8.0),
+            bar.heightAnchor.constraint(equalToConstant: 28.0),
+            bar.bottomAnchor.constraint(equalTo: row.bottomAnchor, constant: -6.0),
+            pins.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
+            pins.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
+            pins.topAnchor.constraint(equalTo: bar.topAnchor),
+            pins.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
+            host.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
+            host.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
+            host.topAnchor.constraint(equalTo: bar.topAnchor),
+            host.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
+            chevron.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -10.0),
+            chevron.centerYAnchor.constraint(equalTo: bar.centerYAnchor)
+        ])
+        return row
+    }
+
+    private func backgroundInspector() -> [UIView] {
+        var rows: [UIView] = []
+        rows.append(self.segmentedRow([self.L("BgNone"), self.L("BgColor"), self.L("BgGradient"), self.L("BgAurora"), self.L("BgGlass")], selected: self.document.background, change: { [weak self] index in
+            guard let self else {
+                return
+            }
+            let previous = self.document.background
             self.document.background = index
-            if index >= 2 && self.document.colors.count < 2 {
+            if index == 4 {
+                self.document.colors = ["FFFFFF26"] + Array(self.document.colors.dropFirst())
+            } else if previous == 4, let first = self.document.colors.first {
+                self.document.colors[0] = AyuBadgeStudioView.splitAlpha(first).0 == "FFFFFF" ? "30264A" : AyuBadgeStudioView.splitAlpha(first).0
+            }
+            if (index == 2 || index == 3) && self.document.colors.count < 2 {
                 self.document.colors.append("5B3FA8")
+                self.document.stops = []
             }
             if index == 3 && self.document.colors.count < 3 {
                 self.document.colors.append("101018")
+                self.document.stops = []
             }
         }))
         let background = self.document.background
-        if background != 0 {
-            let count = background == 1 ? 1 : min(3, self.document.colors.count)
-            for index in 0 ..< count {
-                rows.append(self.colorRow(count == 1 ? self.L("Color") : self.L("Color") + " \(index + 1)", allowsNone: false, get: { [weak self] in
-                    guard let self, index < self.document.colors.count else {
-                        return "000000"
-                    }
-                    return self.document.colors[index]
-                }, set: { [weak self] hex in
-                    guard let self else {
-                        return
-                    }
-                    while self.document.colors.count <= index {
-                        self.document.colors.append(hex)
-                    }
-                    self.document.colors[index] = hex
-                }))
-            }
+        if background == 1 {
+            rows.append(self.colorRow(self.L("Color"), allowsNone: false, get: { [weak self] in
+                return self?.document.colors.first ?? "000000"
+            }, set: { [weak self] hex in
+                guard let self else {
+                    return
+                }
+                if self.document.colors.isEmpty {
+                    self.document.colors = [hex]
+                } else {
+                    self.document.colors[0] = hex
+                }
+            }))
+        } else if background == 2 || background == 3 {
+            rows.append(self.gradientRow(aurora: background == 3))
             if background == 2 {
-                rows.append(self.switchRow(self.L("ThirdColor"), isOn: self.document.colors.count >= 3, structural: true, change: { [weak self] value in
-                    guard let self else {
-                        return
-                    }
-                    if value {
-                        if self.document.colors.count < 3 {
-                            self.document.colors.append("FF7A00")
-                        }
-                    } else {
-                        self.document.colors = Array(self.document.colors.prefix(2))
-                    }
-                }))
                 rows.append(self.sliderRow(self.L("Angle"), value: self.document.angle, range: 0.0 ... 360.0, format: { "\(Int($0.rounded()))°" }, change: { [weak self] value in
                     self?.document.angle = value
                 }))
             }
+        } else if background == 4 {
+            rows.append(self.colorRow(self.L("GlassTint"), allowsNone: false, get: { [weak self] in
+                guard let self, let first = self.document.colors.first else {
+                    return "FFFFFF"
+                }
+                return AyuBadgeStudioView.splitAlpha(first).0
+            }, set: { [weak self] hex in
+                guard let self else {
+                    return
+                }
+                let split = AyuBadgeStudioView.splitAlpha(hex)
+                let alpha = hex.count == 8 ? split.1 : AyuBadgeStudioView.splitAlpha(self.document.colors.first ?? "FFFFFF26").1
+                let value = AyuBadgeStudioView.joinAlpha(split.0, alpha)
+                if self.document.colors.isEmpty {
+                    self.document.colors = [value]
+                } else {
+                    self.document.colors[0] = value
+                }
+            }))
+            rows.append(self.sliderRow(self.L("GlassTintAmount"), value: AyuBadgeStudioView.splitAlpha(self.document.colors.first ?? "FFFFFF26").1, range: 0.0 ... 0.8, format: { AyuBadgeStudioView.percent($0) }, change: { [weak self] value in
+                guard let self else {
+                    return
+                }
+                let base = AyuBadgeStudioView.splitAlpha(self.document.colors.first ?? "FFFFFF").0
+                let joined = value < 0.005 ? base + "00" : AyuBadgeStudioView.joinAlpha(base, value)
+                if self.document.colors.isEmpty {
+                    self.document.colors = [joined]
+                } else {
+                    self.document.colors[0] = joined
+                }
+            }))
         }
         rows.append(self.sliderRow(self.L("Corners"), value: self.document.corner, range: 0.0 ... 1.0, format: { AyuBadgeStudioView.percent($0) }, change: { [weak self] value in
             self?.document.corner = value
@@ -2322,6 +2498,19 @@ final class AyuBadgeStudioView: UIView, UIGestureRecognizerDelegate, PHPickerVie
     }
 }
 
+private final class AyuStudioLayoutHook: UIView {
+    var onLayout: (() -> Void)?
+    private var lastSize = CGSize()
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if self.bounds.size != self.lastSize {
+            self.lastSize = self.bounds.size
+            self.onLayout?()
+        }
+    }
+}
+
 private final class AyuStudioStripScrollView: UIScrollView {
     override func touchesShouldCancel(in view: UIView) -> Bool {
         return true
@@ -2345,6 +2534,13 @@ final class AyuBadgeStudioController: ViewController {
         self.navigationItem.setRightBarButton(UIBarButtonItem(title: self.presentationData.strings.Common_Save, style: .done, target: self, action: #selector(self.savePressed)), animated: false)
         self.studio.present = { [weak self] controller in
             self?.present(controller, animated: true, completion: nil)
+        }
+        self.studio.openGradient = { [weak self] title, colors, stops, opacity, angle, update in
+            guard let self else {
+                return
+            }
+            let controller = AyuRingPaletteController.badgeGradient(presentationData: self.presentationData, title: title, colors: colors, stops: stops, opacity: opacity, angle: angle, update: update)
+            self.present(controller, in: .window(.root))
         }
         self.studio.toast = { [weak self] text in
             guard let self, !text.isEmpty else {

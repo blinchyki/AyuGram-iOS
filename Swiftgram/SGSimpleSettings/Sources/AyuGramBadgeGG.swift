@@ -333,7 +333,7 @@ extension AyuBadgeStore {
             background = ["solid": ["_0": colorObject(document.colors.first ?? "000000")]]
         case 2, 3:
             let from = document.colors.first ?? "000000"
-            let to = document.colors.count > 1 ? document.colors[1] : from
+            let to = document.colors.count > 1 ? (document.colors.last ?? from) : from
             background = ["gradient": ["from": colorObject(from), "to": colorObject(to), "angle": document.background == 2 ? document.angle : 0.0]]
         default:
             background = ["transparent": [String: Any]()]

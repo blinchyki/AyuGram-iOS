@@ -114,6 +114,7 @@ public struct AyuBadgeDocument: Codable, Equatable {
     public var background: Int = 2
     public var colors: [String] = ["30264A", "5B3FA8"]
     public var angle: Double = 0.0
+    public var stops: [Double] = []
     public var border: Double = 0.0
     public var borderColor: String = "FFFFFF"
     public var gloss: Bool = false
@@ -123,6 +124,19 @@ public struct AyuBadgeDocument: Codable, Equatable {
     public var speed: Double = 1.0
     public var layers: [AyuBadgeLayer] = []
     public var updated: Double = 0.0
+
+    public static let maxColors = 6
+
+    public var gradientStops: [Double] {
+        let count = self.colors.count
+        if self.stops.count == count && count > 1 {
+            return self.stops.map { min(1.0, max(0.0, $0)) }
+        }
+        if count <= 1 {
+            return [0.0]
+        }
+        return (0 ..< count).map { Double($0) / Double(count - 1) }
+    }
 
     public var isAnimated: Bool {
         return self.effect != 0 || self.layers.contains(where: { !$0.hidden && $0.motion != 0 })
@@ -134,7 +148,7 @@ public struct AyuBadgeDocument: Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, width, height, corner, background, colors, angle, border, borderColor, gloss, sparkles, sparkleColor, effect, speed, layers, updated
+        case id, name, width, height, corner, background, colors, angle, stops, border, borderColor, gloss, sparkles, sparkleColor, effect, speed, layers, updated
     }
 
     public init(from decoder: Decoder) throws {
@@ -146,8 +160,10 @@ public struct AyuBadgeDocument: Codable, Equatable {
         self.corner = c.ayuValue(.corner, 1.0)
         self.background = c.ayuValue(.background, 2)
         let colors: [String] = c.ayuValue(.colors, ["30264A", "5B3FA8"])
-        self.colors = colors.isEmpty ? ["30264A"] : Array(colors.prefix(3))
+        self.colors = colors.isEmpty ? ["30264A"] : Array(colors.prefix(AyuBadgeDocument.maxColors))
         self.angle = c.ayuValue(.angle, 0.0)
+        let stops: [Double] = c.ayuValue(.stops, [])
+        self.stops = stops.count == self.colors.count ? stops : []
         self.border = c.ayuValue(.border, 0.0)
         self.borderColor = c.ayuValue(.borderColor, "FFFFFF")
         self.gloss = c.ayuValue(.gloss, false)
