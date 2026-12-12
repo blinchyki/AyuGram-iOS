@@ -1543,6 +1543,15 @@ public func ayuGramProfileExtrasController(context: AccountContext) -> ViewContr
                 setColor(accent: accent, preset.color)
             }))
         }
+        items.append(ActionSheetButtonItem(title: "🎨 " + i18n("Ayu.ProfileStyle.Palette", locale), color: .accent, action: { [weak sheet] in
+            sheet?.dismissAnimated()
+            let current = (accent ? model.style.accent : model.style.plate).map { UIColor(rgb: $0) } ?? (accent ? UIColor.white : UIColor.black)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                ayuPresentColorPicker(from: nil, title: i18n(accent ? "Ayu.ProfileStyle.Accent" : "Ayu.ProfileStyle.Plate", locale), initial: current, change: { color in
+                    setColor(accent: accent, UInt32(ayuPaletteHexString(color), radix: 16) ?? 0)
+                })
+            }
+        }))
         items.append(ActionSheetButtonItem(title: i18n("Ayu.ProfileStyle.Hex", locale), color: .accent, action: { [weak sheet] in
             sheet?.dismissAnimated()
             let current = (accent ? model.style.accent : model.style.plate).map { String(format: "%06X", $0) } ?? ""

@@ -2219,6 +2219,7 @@ final class ProfileScreenComponent: Component {
         private var ayuBackdropDimView: UIView?
         private var ayuBackdropUsesMain = false
         private var ayuAmbientView: AyuGramAmbientView?
+        private weak var ayuAmbientTapTarget: AyuGramAmbientView?
         private var ayuGradientBackdropView: AyuProfileGradientView?
         private var ayuTopGradientView: AyuProfileGradientView?
         private var ayuBackdropDark = false
@@ -2269,7 +2270,7 @@ final class ProfileScreenComponent: Component {
             guard let dimView = self.ayuBackdropDimView else {
                 return
             }
-            let dimBase: CGFloat = self.ayuBackdropDark ? 0.18 : 0.08
+            let dimBase: CGFloat = self.ayuBackdropDark ? 0.04 : 0.0
             let dimScroll: CGFloat = max(0.0, min(1.0, (self.pageScroller.offset - 40.0) / 260.0)) * 0.22
             dimView.alpha = dimBase + dimScroll
         }
@@ -2475,6 +2476,22 @@ final class ProfileScreenComponent: Component {
             }
 
             let audioView = extends ? self.ayuBackdropMediaView : self.ayuCoverView
+            let liveSource: AyuGramProfileMediaView? = coverMedia?.isVideo == true ? audioView : nil
+            for candidate in [self.ayuBackdropMediaView, self.ayuCoverView] {
+                guard let candidate else {
+                    continue
+                }
+                if let ambientView = self.ayuAmbientView, candidate === liveSource {
+                    if candidate.frameTap == nil || self.ayuAmbientTapTarget !== ambientView {
+                        self.ayuAmbientTapTarget = ambientView
+                        candidate.frameTap = { [weak ambientView] buffer, transform in
+                            ambientView?.consumeLiveFrame(buffer, transform: transform)
+                        }
+                    }
+                } else if candidate.frameTap != nil {
+                    candidate.frameTap = nil
+                }
+            }
             let soundAvailable = coverMedia?.isVideo == true && (audioView?.hasAudio ?? false) && !self.isPhotoExpanded
             if soundAvailable {
                 let button: UIButton

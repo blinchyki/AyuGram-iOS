@@ -979,6 +979,7 @@
 "Ayu.ProfileStyle.Avatar" = "Розмір аватарки";
 "Ayu.ProfileStyle.Title" = "Розмір імені";
 "Ayu.ProfileStyle.SizeInfo" = "Зменш аватарку та ім'я, щоб фон було видно повністю.";
+"Ayu.ProfileStyle.Palette" = "Палітра…";
 "Ayu.ProfileStyle.Hex" = "Свій HEX…";
 "Ayu.ProfileStyle.HexPrompt" = "Колір у HEX, наприклад FF2D55";
 "Ayu.ProfileStyle.HexBad" = "Це не HEX-колір";

@@ -583,6 +583,7 @@ private final class AyuGramAppBadgeView: UIView, UITextFieldDelegate, PHPickerVi
     private let removeButton = UIButton(type: .system)
     private let colorsTitle = UILabel()
     private var colorButtons: [UIButton] = []
+    private let customColorButton = UIButton(type: .custom)
     private let darkLabel = UILabel()
     private let darkSwitch = UISwitch()
     private let hint = UILabel()
@@ -660,6 +661,13 @@ private final class AyuGramAppBadgeView: UIView, UITextFieldDelegate, PHPickerVi
             self.colorButtons.append(button)
             self.scroll.addSubview(button)
         }
+        self.customColorButton.layer.cornerRadius = 20.0
+        self.customColorButton.layer.borderWidth = 2.0
+        self.customColorButton.clipsToBounds = true
+        self.customColorButton.setImage(UIImage(systemName: "paintpalette.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 16.0, weight: .semibold)), for: .normal)
+        self.customColorButton.tintColor = .white
+        self.customColorButton.addTarget(self, action: #selector(self.customColorPressed), for: .touchUpInside)
+        self.scroll.addSubview(self.customColorButton)
         self.hint.text = i18n("Ayu.AppBadgeHint", locale)
         self.hint.font = ayuUIFont(13.0)
         self.hint.textColor = theme.list.freeTextColor
@@ -689,10 +697,43 @@ private final class AyuGramAppBadgeView: UIView, UITextFieldDelegate, PHPickerVi
         self.darkSwitch.isOn = settings.appBadgeDarkText
         self.removeButton.isEnabled = !settings.appBadgeImageFile.isEmpty
         self.removeButton.alpha = settings.appBadgeImageFile.isEmpty ? 0.4 : 1.0
+        var matched = false
         for (index, button) in self.colorButtons.enumerated() {
             let palette = self.palettes[index]
-            button.layer.borderColor = (palette.0 == settings.appBadgeTop && palette.1 == settings.appBadgeBottom) ? self.theme.list.itemAccentColor.cgColor : UIColor.clear.cgColor
+            let selected = palette.0 == settings.appBadgeTop && palette.1 == settings.appBadgeBottom
+            matched = matched || selected
+            button.layer.borderColor = selected ? self.theme.list.itemAccentColor.cgColor : UIColor.clear.cgColor
         }
+        if matched {
+            self.customColorButton.setBackgroundImage(nil, for: .normal)
+            self.customColorButton.backgroundColor = UIColor(red: 0.45, green: 0.42, blue: 0.55, alpha: 1.0)
+            self.customColorButton.layer.borderColor = UIColor.clear.cgColor
+        } else {
+            var custom = AyuGramCustomBadge()
+            custom.shape = 1
+            custom.symbol = ""
+            custom.top = settings.appBadgeTop
+            custom.bottom = settings.appBadgeBottom
+            self.customColorButton.setBackgroundImage(ayuGramCustomBadgeImage(custom, size: 36.0), for: .normal)
+            self.customColorButton.backgroundColor = .clear
+            self.customColorButton.layer.borderColor = self.theme.list.itemAccentColor.cgColor
+        }
+    }
+
+    @objc private func customColorPressed() {
+        let settings = AyuGramPersonalization.shared.settings
+        ayuPresentGradientOverlay(from: self, theme: self.theme, locale: self.locale, title: i18n("Ayu.BadgeColor", self.locale), colors: [settings.appBadgeTop, settings.appBadgeBottom], stops: [0.0, 1.0], angle: 90.0, commit: { [weak self] colors, stops, _ in
+            let pairs = zip(stops, colors).sorted { $0.0 < $1.0 }
+            guard let self, let first = pairs.first?.1, let last = pairs.last?.1 else {
+                return
+            }
+            UISelectionFeedbackGenerator().selectionChanged()
+            self.change { settings in
+                settings.appBadgeTop = first.uppercased()
+                settings.appBadgeBottom = last.uppercased()
+                settings.appBadgeEnabled = true
+            }
+        })
     }
 
     override func layoutSubviews() {
@@ -728,7 +769,9 @@ private final class AyuGramAppBadgeView: UIView, UITextFieldDelegate, PHPickerVi
         for (index, button) in self.colorButtons.enumerated() {
             button.frame = CGRect(x: side + CGFloat(index % columns) * (cell + spacing), y: y + CGFloat(index / columns) * (cell + 10.0), width: cell, height: cell)
         }
-        y += CGFloat((self.colorButtons.count + columns - 1) / columns) * (cell + 10.0) + 8.0
+        let customIndex = self.colorButtons.count
+        self.customColorButton.frame = CGRect(x: side + CGFloat(customIndex % columns) * (cell + spacing), y: y + CGFloat(customIndex / columns) * (cell + 10.0), width: cell, height: cell)
+        y += CGFloat((self.colorButtons.count + 1 + columns - 1) / columns) * (cell + 10.0) + 8.0
         row(self.darkLabel, self.darkSwitch)
         let hintHeight = ceil(self.hint.sizeThatFits(CGSize(width: inner - 8.0, height: .greatestFiniteMagnitude)).height)
         self.hint.frame = CGRect(x: side + 4.0, y: y, width: inner - 8.0, height: hintHeight)

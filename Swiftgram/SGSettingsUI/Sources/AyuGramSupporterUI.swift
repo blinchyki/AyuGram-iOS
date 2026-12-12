@@ -62,6 +62,7 @@ final class AyuGramBadgeView: UIView, UITextFieldDelegate {
     private let emojiField = UITextField()
     private let colorsTitle = UILabel()
     private var colorButtons: [UIButton] = []
+    private let customColorButton = UIButton(type: .custom)
     private let darkLabel = UILabel()
     private let darkSwitch = UISwitch()
     private let hint = UILabel()
@@ -148,6 +149,14 @@ final class AyuGramBadgeView: UIView, UITextFieldDelegate {
             self.scroll.addSubview(button)
         }
 
+        self.customColorButton.layer.cornerRadius = 20.0
+        self.customColorButton.layer.borderWidth = 2.0
+        self.customColorButton.clipsToBounds = true
+        self.customColorButton.setImage(UIImage(systemName: "paintpalette.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 16.0, weight: .semibold)), for: .normal)
+        self.customColorButton.tintColor = .white
+        self.customColorButton.addTarget(self, action: #selector(self.customColorPressed), for: .touchUpInside)
+        self.scroll.addSubview(self.customColorButton)
+
         self.darkLabel.text = i18n("Ayu.BadgeDarkIcon", locale)
         self.darkLabel.textColor = theme.list.itemPrimaryTextColor
         self.darkSwitch.onTintColor = theme.list.itemAccentColor
@@ -202,11 +211,45 @@ final class AyuGramBadgeView: UIView, UITextFieldDelegate {
         if !self.emojiField.isFirstResponder {
             self.emojiField.text = badge.emoji
         }
+        var matched = false
         for (index, button) in self.colorButtons.enumerated() {
             let palette = ayuGramBadgePalettes[index]
             let selected = palette.0 == badge.top && palette.1 == badge.bottom
+            matched = matched || selected
             button.layer.borderColor = selected ? self.theme.list.itemAccentColor.cgColor : UIColor.clear.cgColor
         }
+        if matched {
+            self.customColorButton.setBackgroundImage(nil, for: .normal)
+            self.customColorButton.backgroundColor = UIColor(red: 0.45, green: 0.42, blue: 0.55, alpha: 1.0)
+            self.customColorButton.layer.borderColor = UIColor.clear.cgColor
+        } else {
+            var custom = AyuGramCustomBadge()
+            custom.shape = 1
+            custom.symbol = ""
+            custom.top = badge.top
+            custom.bottom = badge.bottom
+            self.customColorButton.setBackgroundImage(ayuGramCustomBadgeImage(custom, size: 36.0), for: .normal)
+            self.customColorButton.backgroundColor = .clear
+            self.customColorButton.layer.borderColor = self.theme.list.itemAccentColor.cgColor
+        }
+    }
+
+    @objc private func customColorPressed() {
+        let badge = self.badge
+        ayuPresentGradientOverlay(from: self, theme: self.theme, locale: self.locale, title: i18n("Ayu.BadgeColor", self.locale), colors: [badge.top, badge.bottom], stops: [0.0, 1.0], angle: 90.0, commit: { [weak self] colors, stops, _ in
+            guard let self else {
+                return
+            }
+            let pairs = zip(stops, colors).sorted { $0.0 < $1.0 }
+            guard let first = pairs.first?.1, let last = pairs.last?.1 else {
+                return
+            }
+            self.change { badge in
+                badge.top = first.uppercased()
+                badge.bottom = last.uppercased()
+                badge.enabled = true
+            }
+        })
     }
 
     override func layoutSubviews() {
@@ -251,7 +294,9 @@ final class AyuGramBadgeView: UIView, UITextFieldDelegate {
             let row = index / colorColumns
             button.frame = CGRect(x: side + CGFloat(column) * (colorCell + colorSpacing), y: y + CGFloat(row) * (colorCell + 10.0), width: colorCell, height: colorCell)
         }
-        let colorRows = (self.colorButtons.count + colorColumns - 1) / colorColumns
+        let customIndex = self.colorButtons.count
+        self.customColorButton.frame = CGRect(x: side + CGFloat(customIndex % colorColumns) * (colorCell + colorSpacing), y: y + CGFloat(customIndex / colorColumns) * (colorCell + 10.0), width: colorCell, height: colorCell)
+        let colorRows = (self.colorButtons.count + 1 + colorColumns - 1) / colorColumns
         y += CGFloat(colorRows) * (colorCell + 10.0) + 8.0
         let darkSize = self.darkSwitch.sizeThatFits(.zero)
         self.darkSwitch.frame = CGRect(x: width - side - darkSize.width, y: y, width: darkSize.width, height: darkSize.height)

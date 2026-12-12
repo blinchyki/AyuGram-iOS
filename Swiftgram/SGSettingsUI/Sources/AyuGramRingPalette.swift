@@ -869,6 +869,10 @@ final class AyuRingPaletteController: ViewController {
         })
     }
 
+    static var overlayPresets: [(String, [String])] {
+        return AyuRingPaletteController.backgroundPresets
+    }
+
     private static let backgroundPresets: [(String, [String])] = [
         ("Ayu.Effects.RingColor.Sunset", ["FF5E62", "FF9966"]),
         ("Ayu.Effects.RingColor.Ocean", ["1E3C72", "2A5298", "6DD5ED"]),
@@ -930,4 +934,82 @@ final class AyuRingPaletteController: ViewController {
             self.dismiss()
         }
     }
+}
+
+func ayuPresentGradientOverlay(from anchor: UIView, theme: PresentationTheme, locale: String, title: String, colors: [String], stops: [Double], angle: Double, commit: @escaping ([String], [Double], Double) -> Void) {
+    guard let window = anchor.window else {
+        return
+    }
+    let presets = AyuRingPaletteController.overlayPresets.map { item in
+        AyuPalettePreset(key: item.0, label: i18n(item.0, locale), hexes: item.1)
+    }
+    var normalizedColors = colors.map { String($0.uppercased().prefix(6)) }
+    if normalizedColors.count < 2 {
+        normalizedColors.append(normalizedColors.first ?? "FFFFFF")
+    }
+    var normalizedStops = stops
+    if normalizedStops.count != normalizedColors.count {
+        normalizedStops = (0 ..< normalizedColors.count).map { Double($0) / Double(normalizedColors.count - 1) }
+    }
+    let palette = AyuRingPaletteView(theme: theme, locale: locale, accent: theme.list.itemAccentColor, title: title, shape: .linear, presets: presets, style: AyuRingPaletteView.customKey, colors: normalizedColors, stops: normalizedStops, opacity: 1.0, angle: angle, onRemove: nil, commit: { _, colors, stops, _, angle in
+        commit(colors, stops, angle)
+    })
+    var dismissed = false
+    palette.dismiss = { [weak palette] in
+        guard let palette, !dismissed else {
+            return
+        }
+        dismissed = true
+        palette.commitNow()
+        palette.animateOut {
+            palette.removeFromSuperview()
+        }
+    }
+    window.addSubview(palette)
+    palette.layout(size: window.bounds.size, topInset: window.safeAreaInsets.top + 44.0)
+    palette.animateIn()
+}
+
+private final class AyuColorPickerRelay: NSObject, UIColorPickerViewControllerDelegate {
+    let change: (UIColor) -> Void
+
+    init(change: @escaping (UIColor) -> Void) {
+        self.change = change
+    }
+
+    func colorPickerViewController(_ viewController: UIColorPickerViewController, didSelect color: UIColor, continuously: Bool) {
+        if !continuously {
+            self.change(color)
+        }
+    }
+
+    func colorPickerViewControllerDidFinish(_ viewController: UIColorPickerViewController) {
+        self.change(viewController.selectedColor)
+    }
+}
+
+private var ayuColorPickerRelayKey: UInt8 = 0
+
+func ayuPresentColorPicker(from anchor: UIView?, title: String?, initial: UIColor, change: @escaping (UIColor) -> Void) {
+    var top = (anchor?.window ?? UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first(where: { $0.isKeyWindow }) }.first)?.rootViewController
+    while let presented = top?.presentedViewController {
+        top = presented
+    }
+    guard let top else {
+        return
+    }
+    let picker = UIColorPickerViewController()
+    picker.selectedColor = initial
+    picker.supportsAlpha = false
+    if let title {
+        picker.title = title
+    }
+    let relay = AyuColorPickerRelay(change: change)
+    objc_setAssociatedObject(picker, &ayuColorPickerRelayKey, relay, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    picker.delegate = relay
+    top.present(picker, animated: true)
+}
+
+func ayuPaletteHexString(_ color: UIColor) -> String {
+    return ayuPaletteHex(color)
 }

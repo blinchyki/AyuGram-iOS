@@ -1073,6 +1073,7 @@
 "Ayu.ProfileStyle.Avatar" = "Avatar size";
 "Ayu.ProfileStyle.Title" = "Name size";
 "Ayu.ProfileStyle.SizeInfo" = "Make the avatar and name smaller to show more of your background.";
+"Ayu.ProfileStyle.Palette" = "Palette…";
 "Ayu.ProfileStyle.Hex" = "Custom HEX…";
 "Ayu.ProfileStyle.HexPrompt" = "Color in HEX, e.g. FF2D55";
 "Ayu.ProfileStyle.HexBad" = "That is not a HEX color";

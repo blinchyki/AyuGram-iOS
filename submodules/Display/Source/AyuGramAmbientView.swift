@@ -34,6 +34,10 @@ public final class AyuGramAmbientView: UIView {
     private var shownIndex = -1
     private var fallbackStart: CFTimeInterval = 0.0
     private var observers: [NSObjectProtocol] = []
+    private var liveMode = false
+    private let liveLock = NSLock()
+    private var liveBusy = false
+    private var liveGeneration = 0
 
     public var playbackTime: (() -> Double?)?
 
@@ -106,7 +110,7 @@ public final class AyuGramAmbientView: UIView {
 
     private func updateShade() {
         if self.isDark {
-            self.shadeLayer.colors = [UIColor(white: 0.0, alpha: 0.18).cgColor, UIColor(white: 0.0, alpha: 0.42).cgColor, UIColor(white: 0.0, alpha: 0.62).cgColor]
+            self.shadeLayer.colors = [UIColor(white: 0.0, alpha: 0.08).cgColor, UIColor(white: 0.0, alpha: 0.28).cgColor, UIColor(white: 0.0, alpha: 0.48).cgColor]
         } else {
             self.shadeLayer.colors = [UIColor(white: 1.0, alpha: 0.28).cgColor, UIColor(white: 1.0, alpha: 0.48).cgColor, UIColor(white: 1.0, alpha: 0.64).cgColor]
         }
@@ -127,6 +131,10 @@ public final class AyuGramAmbientView: UIView {
         self.frames = []
         self.shownIndex = -1
         self.videoDuration = 0.0
+        self.liveMode = false
+        self.liveLock.lock()
+        self.liveGeneration = self.generation
+        self.liveLock.unlock()
         self.updateTimer()
         guard let url else {
             UIView.animate(withDuration: 0.3, animations: {
@@ -180,7 +188,7 @@ public final class AyuGramAmbientView: UIView {
                     lock.unlock()
                     if let first {
                         DispatchQueue.main.async {
-                            guard let self, self.generation == generation, self.frames.isEmpty else {
+                            guard let self, self.generation == generation, self.frames.isEmpty, !self.liveMode else {
                                 return
                             }
                             self.show(first, animated: true)
@@ -189,7 +197,7 @@ public final class AyuGramAmbientView: UIView {
                     if done {
                         let ordered = snapshot.keys.sorted().compactMap { snapshot[$0] }
                         DispatchQueue.main.async {
-                            guard let self, self.generation == generation else {
+                            guard let self, self.generation == generation, !self.liveMode else {
                                 return
                             }
                             self.frames = ordered
@@ -224,6 +232,82 @@ public final class AyuGramAmbientView: UIView {
         }
     }
 
+    public func consumeLiveFrame(_ buffer: CVPixelBuffer, transform: CGAffineTransform) {
+        self.liveLock.lock()
+        if self.liveBusy {
+            self.liveLock.unlock()
+            return
+        }
+        self.liveBusy = true
+        let generation = self.liveGeneration
+        self.liveLock.unlock()
+        let smooth = AyuGramAmbientView.smoothLiveImage(buffer, transform: transform)
+        self.liveLock.lock()
+        self.liveBusy = false
+        self.liveLock.unlock()
+        guard let smooth else {
+            return
+        }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.generation == generation, self.isVideo, self.isActive else {
+                return
+            }
+            if !self.liveMode {
+                self.liveMode = true
+                self.generator?.cancelAllCGImageGeneration()
+                self.generator = nil
+                self.frames = []
+                self.updateTimer()
+            }
+            self.showLive(smooth)
+        }
+    }
+
+    private static func smoothLiveImage(_ buffer: CVPixelBuffer, transform: CGAffineTransform) -> CGImage? {
+        var input = CIImage(cvPixelBuffer: buffer).transformed(by: transform)
+        input = input.transformed(by: CGAffineTransform(translationX: -input.extent.minX, y: -input.extent.minY))
+        let extent = input.extent
+        guard extent.width > 1.0, extent.height > 1.0 else {
+            return nil
+        }
+        let target = AyuGramAmbientView.smoothSize
+        let scale = AyuGramAmbientView.sampleSize.height / extent.height
+        let aspect = (AyuGramAmbientView.sampleSize.width / extent.width) / scale
+        var small = input.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: scale, kCIInputAspectRatioKey: aspect])
+        small = small.transformed(by: CGAffineTransform(translationX: -small.extent.minX, y: -small.extent.minY)).cropped(to: CGRect(origin: .zero, size: AyuGramAmbientView.sampleSize))
+        let up = small.samplingLinear().transformed(by: CGAffineTransform(scaleX: target.width / AyuGramAmbientView.sampleSize.width, y: target.height / AyuGramAmbientView.sampleSize.height))
+        let rect = CGRect(origin: .zero, size: target)
+        var output = up.clampedToExtent().applyingGaussianBlur(sigma: 4.0)
+        if let saturate = CIFilter(name: "CIColorControls") {
+            saturate.setValue(output, forKey: kCIInputImageKey)
+            saturate.setValue(1.35, forKey: kCIInputSaturationKey)
+            saturate.setValue(0.02, forKey: kCIInputBrightnessKey)
+            saturate.setValue(1.05, forKey: kCIInputContrastKey)
+            if let result = saturate.outputImage {
+                output = result
+            }
+        }
+        return AyuGramAmbientView.ciContext.createCGImage(output.cropped(to: rect), from: rect)
+    }
+
+    private func showLive(_ image: CGImage) {
+        let transition = CATransition()
+        transition.type = .fade
+        transition.duration = 0.18
+        transition.timingFunction = CAMediaTimingFunction(name: .linear)
+        self.imageView.layer.add(transition, forKey: "ambient")
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.imageView.image = UIImage(cgImage: image)
+        self.nextImageView.alpha = 0.0
+        CATransaction.commit()
+        if self.imageView.alpha < 1.0 {
+            UIView.animate(withDuration: 0.35, animations: {
+                self.imageView.alpha = 1.0
+            })
+        }
+    }
+
     private static func render(_ image: CGImage, size: CGSize) -> CGImage? {
         let width = Int(size.width)
         let height = Int(size.height)
@@ -244,7 +328,7 @@ public final class AyuGramAmbientView: UIView {
         var output = input.clampedToExtent().applyingGaussianBlur(sigma: 4.0)
         if let saturate = CIFilter(name: "CIColorControls") {
             saturate.setValue(output, forKey: kCIInputImageKey)
-            saturate.setValue(1.25, forKey: kCIInputSaturationKey)
+            saturate.setValue(1.35, forKey: kCIInputSaturationKey)
             saturate.setValue(0.0, forKey: kCIInputBrightnessKey)
             saturate.setValue(1.0, forKey: kCIInputContrastKey)
             if let result = saturate.outputImage {
@@ -278,7 +362,7 @@ public final class AyuGramAmbientView: UIView {
     private func updateTimer() {
         self.timer?.invalidate()
         self.timer = nil
-        let shouldRun = self.isActive && self.isVideo && self.frames.count > 1 && self.window != nil && UIApplication.shared.applicationState != .background
+        let shouldRun = self.isActive && self.isVideo && !self.liveMode && self.frames.count > 1 && self.window != nil && UIApplication.shared.applicationState != .background
         if shouldRun {
             let rate = self.preferredRate
             if let link = self.displayLink {

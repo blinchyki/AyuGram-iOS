@@ -46,6 +46,26 @@ public final class AyuGramProfileMediaView: UIView {
         }
     }
 
+    public var frameTap: ((CVPixelBuffer, CGAffineTransform) -> Void)? {
+        didSet {
+            self.installFrameTap()
+        }
+    }
+
+    private func installFrameTap() {
+        guard let renderer = self.renderer else {
+            return
+        }
+        if let tap = self.frameTap {
+            let transform = self.videoTransform
+            renderer.frameTap = { buffer in
+                tap(buffer, transform)
+            }
+        } else {
+            renderer.frameTap = nil
+        }
+    }
+
     private var loopStart: CFTimeInterval = 0.0
     private var playingVideo = false
 
@@ -100,12 +120,12 @@ public final class AyuGramProfileMediaView: UIView {
         self.imageView.clipsToBounds = true
         self.addSubview(self.imageView)
         self.shadeLayer.colors = [
-            UIColor(white: 0.0, alpha: 0.5).cgColor,
-            UIColor(white: 0.0, alpha: 0.12).cgColor,
-            UIColor(white: 0.0, alpha: 0.28).cgColor,
-            UIColor(white: 0.0, alpha: 0.72).cgColor
+            UIColor(white: 0.0, alpha: 0.32).cgColor,
+            UIColor(white: 0.0, alpha: 0.0).cgColor,
+            UIColor(white: 0.0, alpha: 0.0).cgColor,
+            UIColor(white: 0.0, alpha: 0.0).cgColor
         ]
-        self.shadeLayer.locations = [0.0, 0.3, 0.6, 1.0]
+        self.shadeLayer.locations = [0.0, 0.22, 0.6, 1.0]
         self.shadeLayer.startPoint = CGPoint(x: 0.5, y: 0.0)
         self.shadeLayer.endPoint = CGPoint(x: 0.5, y: 1.0)
         self.layer.addSublayer(self.brightnessLayer)
@@ -285,6 +305,7 @@ public final class AyuGramProfileMediaView: UIView {
                     self.videoTransform = transform
                     self.layer.insertSublayer(renderer.layer, at: 0)
                     self.renderer = renderer
+                    self.installFrameTap()
                     self.setNeedsLayout()
                     self.updatePlayback()
                 }

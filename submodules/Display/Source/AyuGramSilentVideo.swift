@@ -77,6 +77,25 @@ final class AyuGramSilentVideoRenderer {
         let seconds = CMTimeGetSeconds(CMTimebaseGetTime(timebase))
         return seconds.isFinite ? seconds : nil
     }
+    private let tapLock = NSLock()
+    private var tapHandler: ((CVPixelBuffer) -> Void)?
+    private var lastTap: CFTimeInterval = 0.0
+
+    var frameTap: ((CVPixelBuffer) -> Void)? {
+        get {
+            self.tapLock.lock()
+            defer {
+                self.tapLock.unlock()
+            }
+            return self.tapHandler
+        }
+        set {
+            self.tapLock.lock()
+            self.tapHandler = newValue
+            self.tapLock.unlock()
+        }
+    }
+
     private var loopStartTimestamp: CMTime?
     private var loopHasFrames = false
     private var notifiedFirstFrame = false
@@ -309,6 +328,10 @@ final class AyuGramSilentVideoRenderer {
         }
         if let frame {
             self.loopHasFrames = true
+            if let tap = self.frameTap, now - self.lastTap >= 1.0 / 20.0, let buffer = CMSampleBufferGetImageBuffer(frame) {
+                self.lastTap = now
+                tap(buffer)
+            }
             self.display(frame)
         }
         if reachedEnd {
