@@ -350,6 +350,12 @@ func ayuGramOpenProfileDesigner(context: AccountContext, push: @escaping (ViewCo
                         panel.frame = CGRect(x: floor((view.bounds.width - width) / 2.0), y: view.bounds.height - bottom - 12.0 - 148.0, width: width, height: 148.0)
                     }
                     controller.view.addSubview(panel)
+                    controller.view.disablesInteractiveTransitionGestureRecognizerNow = { [weak panel] in
+                        guard let panel else {
+                            return false
+                        }
+                        return !panel.isFinished
+                    }
                     layoutPanel()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: {
                         layoutPanel()

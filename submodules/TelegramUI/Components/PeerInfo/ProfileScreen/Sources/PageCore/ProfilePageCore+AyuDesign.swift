@@ -457,8 +457,27 @@ extension ProfilePageCore {
         let cards = self.ayuDesigner.info == nil ? [:] : (self.host?.pageCoreAyuDesignCards ?? [:])
         var active = Set<ObjectIdentifier>()
         var rects: [String: CGRect] = [:]
-        for (key, view) in cards {
-            let pose = self.ayuDesignPose(key, factor: factor)
+        let designing = designer.info?.designing == true
+        let ordered = cards.sorted(by: { lhs, rhs in
+            let lhsY = lhs.value.convert(lhs.value.bounds, to: self.pageContentView).minY
+            let rhsY = rhs.value.convert(rhs.value.bounds, to: self.pageContentView).minY
+            return lhsY < rhsY
+        })
+        var collapsed: CGFloat = 0.0
+        for (key, view) in ordered {
+            var pose = self.ayuDesignPose(key, factor: factor)
+            let height = view.bounds.height
+            if height > 1.0 {
+                let item = designer.info?.layout[key] ?? .identity
+                let freed: CGFloat
+                if item.hidden && !designing {
+                    freed = (height + 16.0) * factor
+                } else {
+                    freed = height * (1.0 - pose.scale)
+                }
+                pose.offset.y -= collapsed + height * (1.0 - pose.scale) / 2.0
+                collapsed += freed
+            }
             let id = ObjectIdentifier(view)
             self.ayuDesignApply(view, pose: pose)
             designer.transformedCards[id] = AyuWeakView(view)
