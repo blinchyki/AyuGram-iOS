@@ -125,8 +125,11 @@ private final class AyuGramSettingsHeroNode: ListViewItemNode {
         glow.colors = [UIColor.white.withAlphaComponent(0.28).cgColor, UIColor.white.withAlphaComponent(0.0).cgColor]
         view.addSubview(card)
 
-        iconBackground.layer.cornerRadius = 18.0
-        iconBackground.backgroundColor = UIColor.white.withAlphaComponent(0.16)
+        iconBackground.backgroundColor = .clear
+        iconBackground.layer.shadowColor = UIColor.black.cgColor
+        iconBackground.layer.shadowOpacity = 0.22
+        iconBackground.layer.shadowRadius = 8.0
+        iconBackground.layer.shadowOffset = CGSize(width: 0.0, height: 3.0)
         card.addSubview(iconBackground)
         iconBackground.addSubview(iconView)
 
@@ -169,7 +172,7 @@ private final class AyuGramSettingsHeroNode: ListViewItemNode {
         let inset: CGFloat = 18.0
         let iconSize: CGFloat = 64.0
         iconBackground.frame = CGRect(x: inset, y: inset, width: iconSize, height: iconSize)
-        iconView.frame = iconBackground.bounds.insetBy(dx: 8.0, dy: 8.0)
+        iconView.frame = iconBackground.bounds
         let textX = inset + iconSize + 14.0
         let textWidth = max(1.0, width - textX - inset)
         titleLabel.frame = CGRect(x: textX, y: inset + 2.0, width: textWidth, height: 30.0)

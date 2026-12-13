@@ -147,7 +147,12 @@ public final class AyuSpotifyHeaderPanelComponent: Component {
                 if abs(island.bounds.height - expectedHeight) > 0.5 || abs(self.bounds.height - expectedHeight) > 0.5 {
                     island.frame = CGRect(origin: CGPoint(), size: CGSize(width: island.bounds.width, height: expectedHeight))
                     island.resetPendingAnimations(size: island.bounds.size)
-                    self.component?.controller()?.requestLayout(transition: .immediate)
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.window != nil else {
+                            return
+                        }
+                        self.component?.controller()?.requestLayout(transition: .immediate)
+                    }
                 }
             }
         }
