@@ -70,16 +70,19 @@ def owner_badge_test_code(source: Path):
     bubble = (source / 'submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift').read_text(encoding='utf-8')
     apply = declaration(bubble, '    private static func applyLayout(')
     signature = apply[:apply.index(') -> Void {')]
-    parameter = re.search(r'^\s+(ayuOwner: Bool),\s*$', signature, re.M)
+    parameter = re.search(r'^\s+(ayuBadgeKind: String\?),\s*$', signature, re.M)
     layout = bubble[:bubble.index('    private static func applyLayout(')]
     invocation = layout[layout.index('return ChatMessageBubbleItemNode.applyLayout('):]
-    argument = re.search(r'^\s+(ayuOwner: ayuOwner),\s*$', invocation, re.M)
+    argument = re.search(r'^\s+(ayuBadgeKind: ayuBadge),\s*$', invocation, re.M)
     if parameter is None or argument is None:
-        raise ValueError('Owner badge must pass its author flag from layout calculation to applyLayout')
+        raise ValueError('Author badge must pass its badge kind from layout calculation to applyLayout')
     reset = '        strongSelf.ayuOwnerBadge.isHidden = true'
     if reset not in apply or apply.index(reset) > apply.index('if let nameNode ='):
         raise ValueError('Owner badge must be hidden before a reused bubble applies its author name')
-    start = apply.index('            strongSelf.ayuOwnerBadge.isHidden = !ayuOwner')
+    visibility = '            strongSelf.ayuOwnerBadge.isHidden = ayuBadgeKind == nil || nameNode.bounds.width == 0'
+    if visibility not in apply:
+        raise ValueError('Author badge must hide for an absent badge kind or a zero-width author name')
+    start = apply.index(visibility)
     end = apply.index('            if boostCount > 0 {', start)
     badge = apply[start:end]
     return '''
@@ -101,7 +104,7 @@ enum OwnerBadgeCompatibility {
 ''' + badge + '''
         }
     }
-    static func layout(ayuOwner: Bool, node: CompatibilityBubbleNode, nameNode: UIView?) {
+    static func layout(ayuBadge: String?, node: CompatibilityBubbleNode, nameNode: UIView?) {
         Self.applyLayout(''' + argument.group(1) + ''', strongSelf: node, nameNode: nameNode, animation: CompatibilityAnimation())
     }
 }
@@ -295,7 +298,7 @@ print("History migration, direction/unread flags, path containment, record cap, 
     owner_badge = output / 'OwnerBadgeCompatibility.swift'
     owner_badge.write_text(owner_badge_test_code(source))
     subprocess.run(['xcrun', 'swiftc', '-swift-version', '5', '-warnings-as-errors', '-target', 'arm64-apple-ios13.0', '-sdk', sdk, '-typecheck', owner_badge], check=True)
-    print('Bubble owner flag reaches applyLayout; badge rendering typechecked with real UIKit')
+    print('Bubble badge kind reaches applyLayout; badge rendering typechecked with real UIKit')
     card = (source / 'Swiftgram/SGSettingsUI/Sources/AyuGramHistoryCardItem.swift').read_text()
     controller = (source / 'Swiftgram/SGSettingsUI/Sources/AyuGramHistoryController.swift').read_text()
     keys = sorted(set(re.findall(r'\bstrings\.([A-Za-z0-9_]+)', card + controller)))
