@@ -19,7 +19,7 @@ private func checkBearing() {
         var drag = Dial.Drag(at: source, direction: bearing, tailRadius: 70)
         precondition(drag.update(at: source, ended: false) == nil)
         precondition(drag.update(at: target, ended: false) == Double((angle + 180) % 360))
-        precondition(drag.update(at: .zero, ended: false) == nil)
+        precondition(drag.update(at: CGPoint(x: 0, y: 0), ended: false) == nil)
         precondition(drag.update(at: source, ended: true) == bearing)
         var tap = Dial.Drag(at: source, direction: bearing, tailRadius: 70)
         precondition(tap.update(at: source, ended: true) == Double((angle + 180) % 360))
