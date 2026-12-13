@@ -755,7 +755,7 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
         self.ayuExtrasPeerId = peer.id
         self.ayuExtrasDisposable?.dispose()
         self.ayuExtrasDelivered = false
-        self.ayuExtrasDisposable = (combineLatest(queue: Queue.mainQueue(), ayuGramProfileEntrySignal(peerId: peer.id), ayuGramFakeNftItems(engine: self.context.engine, peerId: peer.id))
+        self.ayuExtrasDisposable = (combineLatest(queue: Queue.mainQueue(), ayuGramProfileEntrySignal(peerId: peer.id, includeMediaChanges: true), ayuGramFakeNftItems(engine: self.context.engine, peerId: peer.id))
         |> deliverOnMainQueue).startStrict(next: { [weak self] entry, fakeItems in
             guard let self else {
                 return
@@ -807,7 +807,7 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
         guard let peerId = self.currentData?.peer?.id else {
             return false
         }
-        return ayuProfileCoverMedia(peerId: peerId) != nil
+        return ayuProfileHasCover(peerId: peerId)
     }
 
     var ayuAccentRGB: UInt32? {
@@ -821,12 +821,16 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
         guard let data = self.currentData, data.savedMessagesPeer == nil, let peerId = data.peer?.id, ayuGramProfileExtrasSupported(peerId) else {
             return nil
         }
+        let isOwner = peerId == self.context.account.peerId
+        guard !isOwner || profileEntryIsMyProfile(self.entry) else {
+            return nil
+        }
         let style = ayuProfileStyle(peerId: peerId)
         let avatarScale = CGFloat(style?.avatar ?? 1.0)
         let titleScale = CGFloat(style?.title ?? 1.0)
         let designer = AyuGramProfileDesigner.shared
         var stickers = ayuProfileStickerSources(peerId: peerId)
-        if peerId == self.context.account.peerId, designer.isActive(peerId: ayuGramRawPeerId(peerId)) {
+        if isOwner, designer.isActive(peerId: ayuGramRawPeerId(peerId)) {
             for (slot, preview) in designer.stickerPreviews {
                 stickers[slot] = AyuProfileStickerSource(url: preview.url, isVideo: preview.isVideo, aspect: CGFloat(preview.aspect))
             }
@@ -842,7 +846,7 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
         guard let data = self.currentData, data.savedMessagesPeer == nil, let peerId = data.peer?.id else {
             return false
         }
-        return peerId == self.context.account.peerId
+        return peerId == self.context.account.peerId && profileEntryIsMyProfile(self.entry)
     }
 
     func ayuOpenOrbitGift(id: String) -> Bool {

@@ -26,6 +26,10 @@ final class AyuGramNowPlayingPublisher {
     private var current: Track?
     private var sent: Track?
     private var sentAt: Double = 0.0
+    private var generation: UInt64 = 0
+    private var attachment: UInt64 = 0
+    private var queuedWrites: [(account: Int64, value: AyuGramProfileNowPlaying?, generation: UInt64)] = []
+    private var writing = false
     private var pendingTimer: SwiftSignalKit.Timer?
     private var heartbeatTimer: SwiftSignalKit.Timer?
     private var covers: [String: String] = [:]
@@ -43,8 +47,11 @@ final class AyuGramNowPlayingPublisher {
         if self.accountId == accountId, self.disposable != nil {
             return
         }
+        self.cancelPending()
+        self.attachment &+= 1
+        let attachment = self.attachment
         if let previous = self.accountId, previous != accountId, self.sent != nil {
-            AyuGramProfileRelay.shared.setNowPlaying(accountId: previous, value: nil, completion: { _ in })
+            self.enqueue(accountId: previous, value: nil)
         }
         self.accountId = accountId
         self.sent = nil
@@ -52,7 +59,7 @@ final class AyuGramNowPlayingPublisher {
         self.disposable?.dispose()
         let telegram: Signal<Track?, NoError> = context.sharedContext.mediaManager.globalMediaPlayerState
         |> map { value -> Track? in
-            guard let (_, stateOrLoading, _) = value, case let .state(state) = stateOrLoading else {
+            guard let (owner, stateOrLoading, _) = value, owner.peerId.id._internalGetInt64Value() == accountId, case let .state(state) = stateOrLoading else {
                 return nil
             }
             guard case .playing = state.status.status else {
@@ -82,7 +89,10 @@ final class AyuGramNowPlayingPublisher {
         }
         |> distinctUntilChanged
         |> deliverOnMainQueue).start(next: { [weak self] track in
-            self?.update(track: track)
+            guard let self, self.attachment == attachment else {
+                return
+            }
+            self.update(track: track)
         })
         if self.settingsObserver == nil {
             self.settingsObserver = NotificationCenter.default.addObserver(forName: Notification.Name("AyuGram.ProfileNowPlaying.didChange"), object: nil, queue: .main, using: { [weak self] _ in
@@ -91,31 +101,69 @@ final class AyuGramNowPlayingPublisher {
         }
     }
 
-    func settingsChanged() {
-        if AyuGramSettings.shared.extra.profileNowPlaying {
-            self.sent = nil
-            self.update(track: self.current)
-        } else {
-            self.pendingTimer?.invalidate()
-            self.pendingTimer = nil
-            self.heartbeatTimer?.invalidate()
-            self.heartbeatTimer = nil
-            if let accountId = self.accountId {
-                self.sent = nil
-                AyuGramProfileRelay.shared.setNowPlaying(accountId: accountId, value: nil, completion: { _ in })
+    private func cancelPending() {
+        self.generation &+= 1
+        self.pendingTimer?.invalidate()
+        self.pendingTimer = nil
+        self.heartbeatTimer?.invalidate()
+        self.heartbeatTimer = nil
+    }
+
+    private func enqueue(accountId: Int64, value: AyuGramProfileNowPlaying?) {
+        self.queuedWrites.removeAll { $0.account == accountId && ($0.value != nil || value == nil) }
+        self.queuedWrites.append((accountId, value, self.generation))
+        self.drainWrites()
+    }
+
+    private func drainWrites() {
+        guard !self.writing else {
+            return
+        }
+        while !self.queuedWrites.isEmpty {
+            let write = self.queuedWrites.removeFirst()
+            if write.value != nil && (self.generation != write.generation || self.accountId != write.account || !AyuGramSettings.shared.extra.profileNowPlaying) {
+                continue
             }
+            if write.value != nil {
+                self.sent = self.current
+                self.sentAt = Date().timeIntervalSince1970
+            }
+            self.writing = true
+            AyuGramProfileRelay.shared.setNowPlaying(accountId: write.account, value: write.value, completion: { [weak self] success in
+                guard let self else {
+                    return
+                }
+                if !success && write.value != nil && self.accountId == write.account {
+                    self.sent = nil
+                }
+                self.writing = false
+                self.drainWrites()
+            })
+            return
+        }
+    }
+
+    func settingsChanged() {
+        self.sent = nil
+        self.update(track: self.current)
+        if !AyuGramSettings.shared.extra.profileNowPlaying, let accountId = self.accountId {
+            self.enqueue(accountId: accountId, value: nil)
         }
     }
 
     private func update(track: Track?) {
         self.current = track
+        self.cancelPending()
+        let generation = self.generation
         guard AyuGramSettings.shared.extra.profileNowPlaying else {
             return
         }
-        self.pendingTimer?.invalidate()
         let delay: Double = track == nil ? 30.0 : 3.0
         let timer = SwiftSignalKit.Timer(timeout: delay, repeat: false, completion: { [weak self] in
-            self?.commit()
+            guard let self, self.generation == generation else {
+                return
+            }
+            self.commit()
         }, queue: Queue.mainQueue())
         self.pendingTimer = timer
         timer.start()
@@ -128,36 +176,34 @@ final class AyuGramNowPlayingPublisher {
         }
         let now = Date().timeIntervalSince1970
         guard let track = self.current else {
-            self.heartbeatTimer?.invalidate()
-            self.heartbeatTimer = nil
             if self.sent != nil {
                 self.sent = nil
-                AyuGramProfileRelay.shared.setNowPlaying(accountId: accountId, value: nil, completion: { _ in })
+                self.enqueue(accountId: accountId, value: nil)
             }
             return
         }
-        if self.sent == track && now - self.sentAt < 9.0 * 60.0 {
-            return
-        }
-        self.sent = track
-        self.sentAt = now
-        self.resolveCover(track: track, completion: { [weak self] cover in
-            guard let self, self.current == track, self.accountId == accountId else {
+        let generation = self.generation
+        let elapsed = self.sent == track ? max(0, now - self.sentAt) : 0
+        let recent = self.sent == track && elapsed < 9.0 * 60.0
+        self.heartbeatTimer?.invalidate()
+        let heartbeat = SwiftSignalKit.Timer(timeout: 10.0 * 60.0 - (recent ? elapsed : 0), repeat: false, completion: { [weak self] in
+            guard let self, self.generation == generation else {
                 return
             }
-            let value = AyuGramProfileNowPlaying(title: track.title, artist: track.artist, cover: cover, source: track.source, duration: track.duration, at: now * 1000.0)
-            AyuGramProfileRelay.shared.setNowPlaying(accountId: accountId, value: value, completion: { [weak self] success in
-                if !success {
-                    self?.sent = nil
-                }
-            })
-        })
-        self.heartbeatTimer?.invalidate()
-        let heartbeat = SwiftSignalKit.Timer(timeout: 10.0 * 60.0, repeat: false, completion: { [weak self] in
-            self?.commit()
+            self.commit()
         }, queue: Queue.mainQueue())
         self.heartbeatTimer = heartbeat
         heartbeat.start()
+        if recent {
+            return
+        }
+        self.resolveCover(track: track, completion: { [weak self] cover in
+            guard let self, self.generation == generation, self.current == track, self.accountId == accountId, AyuGramSettings.shared.extra.profileNowPlaying else {
+                return
+            }
+            let value = AyuGramProfileNowPlaying(title: track.title, artist: track.artist, cover: cover, source: track.source, duration: track.duration, at: now * 1000.0)
+            self.enqueue(accountId: accountId, value: value)
+        })
     }
 
     private func resolveCover(track: Track, completion: @escaping (String?) -> Void) {

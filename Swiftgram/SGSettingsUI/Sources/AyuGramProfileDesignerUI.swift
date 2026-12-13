@@ -29,6 +29,11 @@ private final class AyuProfileDesignerPanel: UIView {
     private let resetButton = UIButton(type: .system)
     private let opacityIcon = UIImageView()
     private let opacitySlider = UISlider()
+    private let cornerLabel = UILabel()
+    private let cornerSlider = UISlider()
+    private let cornerValue = UILabel()
+    private let avatarBlurLabel = UILabel()
+    private let avatarBlurSwitch = UISwitch()
     private let resetAllButton = UIButton(type: .system)
     private let cancelButton = UIButton(type: .system)
     private let saveButton = UIButton(type: .system)
@@ -36,7 +41,8 @@ private final class AyuProfileDesignerPanel: UIView {
     private let allowsMedia: Bool
     private var observer: NSObjectProtocol?
     private var finished = false
-    private var lastRefreshState: (selected: String?, hidden: Bool, alpha: Float, hasDraft: Bool, status: String?)?
+    private let sessionId = AyuGramProfileDesigner.shared.sessionId
+    private var lastRefreshState: (selected: String?, hidden: Bool, alpha: Float, radius: Double, hasDraft: Bool, avatarBlur: Bool, status: String?)?
 
     var statusText: String? {
         didSet {
@@ -90,7 +96,34 @@ private final class AyuProfileDesignerPanel: UIView {
         self.opacitySlider.minimumValue = 0.05
         self.opacitySlider.maximumValue = 1.0
         self.opacitySlider.minimumTrackTintColor = self.accent
+        self.opacitySlider.accessibilityLabel = i18n("Ayu.BadgeStudio.Opacity", locale)
         self.opacitySlider.addTarget(self, action: #selector(self.opacityChanged), for: .valueChanged)
+
+        self.cornerLabel.font = ayuUIFont(14.0, .medium)
+        self.cornerLabel.textColor = primary
+        self.cornerLabel.text = i18n("Ayu.BadgeStudio.PictureCorners", locale)
+        self.cornerLabel.adjustsFontSizeToFitWidth = true
+        self.cornerLabel.minimumScaleFactor = 0.7
+        self.cornerLabel.isAccessibilityElement = false
+        self.cornerValue.font = UIFont.monospacedDigitSystemFont(ofSize: 13.0, weight: .medium)
+        self.cornerValue.textColor = theme.list.itemSecondaryTextColor
+        self.cornerValue.textAlignment = .right
+        self.cornerValue.isAccessibilityElement = false
+        self.cornerSlider.maximumValue = Float(AyuGramProfileLayoutItem.maxCornerRadius)
+        self.cornerSlider.minimumTrackTintColor = self.accent
+        self.cornerSlider.accessibilityLabel = self.cornerLabel.text
+        self.cornerSlider.addTarget(self, action: #selector(self.cornerChanged), for: .valueChanged)
+
+        self.avatarBlurLabel.font = ayuUIFont(15.0, .medium)
+        self.avatarBlurLabel.textColor = primary
+        self.avatarBlurLabel.text = i18n("Ayu.ProfileExtras.BlurFromAvatar", locale)
+        self.avatarBlurLabel.adjustsFontSizeToFitWidth = true
+        self.avatarBlurLabel.minimumScaleFactor = 0.8
+        self.avatarBlurLabel.isAccessibilityElement = false
+        self.avatarBlurSwitch.accessibilityLabel = self.avatarBlurLabel.text
+        self.avatarBlurSwitch.accessibilityHint = i18n("Ayu.ProfileExtras.BlurFromAvatarInfo", locale)
+        self.avatarBlurSwitch.onTintColor = self.accent
+        self.avatarBlurSwitch.addTarget(self, action: #selector(self.avatarBlurChanged), for: .valueChanged)
 
         self.resetAllButton.setTitle(i18n("Ayu.Designer.ResetAll", locale), for: .normal)
         self.resetAllButton.tintColor = theme.list.itemDestructiveColor
@@ -113,7 +146,11 @@ private final class AyuProfileDesignerPanel: UIView {
         self.spinner.hidesWhenStopped = true
         self.saveButton.addSubview(self.spinner)
 
-        for view in [self.titleLabel, self.mediaButton, self.deleteButton, self.hideButton, self.resetButton, self.opacityIcon, self.opacitySlider, self.resetAllButton, self.cancelButton, self.saveButton] as [UIView] {
+        for button in [self.resetAllButton, self.cancelButton, self.saveButton] {
+            button.titleLabel?.adjustsFontSizeToFitWidth = true
+            button.titleLabel?.minimumScaleFactor = 0.65
+        }
+        for view in [self.titleLabel, self.mediaButton, self.deleteButton, self.hideButton, self.resetButton, self.opacityIcon, self.opacitySlider, self.cornerLabel, self.cornerSlider, self.cornerValue, self.avatarBlurLabel, self.avatarBlurSwitch, self.resetAllButton, self.cancelButton, self.saveButton] as [UIView] {
             self.blur.contentView.addSubview(view)
         }
 
@@ -131,6 +168,9 @@ private final class AyuProfileDesignerPanel: UIView {
         if let observer = self.observer {
             NotificationCenter.default.removeObserver(observer)
         }
+        if !self.finished && self.sessionId == AyuGramProfileDesigner.shared.sessionId {
+            AyuGramProfileDesigner.shared.end()
+        }
     }
 
     var isFinished: Bool {
@@ -141,17 +181,11 @@ private final class AyuProfileDesignerPanel: UIView {
         self.finished = true
     }
 
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        if self.window == nil && !self.finished {
-            self.finished = true
-            AyuGramProfileDesigner.shared.end()
-        }
-    }
-
     func setBusy(_ busy: Bool) {
+        self.isUserInteractionEnabled = !busy
         self.saveButton.isEnabled = !busy
         self.cancelButton.isEnabled = !busy
+        self.avatarBlurSwitch.isEnabled = !busy
         self.saveButton.setTitle(busy ? "" : i18n("Ayu.Designer.Save", self.locale), for: .normal)
         if busy {
             self.spinner.startAnimating()
@@ -166,12 +200,19 @@ private final class AyuProfileDesignerPanel: UIView {
         let item = selected.map { designer.item($0) }
         let hidden = item?.hidden ?? false
         let alpha = Float(item?.alpha ?? 1.0)
+        let radius = item?.cornerRadius ?? AyuGramProfileLayoutItem.defaultCornerRadius
         let hasDraft = designer.hasChanges || !designer.draft.filter({ !AyuGramProfileDesigner.isSticker($0.key) }).isEmpty
         let status = self.statusText
-        if let last = self.lastRefreshState, last.selected == selected && last.hidden == hidden && abs(last.alpha - alpha) < 0.001 && last.hasDraft == hasDraft && last.status == status {
+        if let last = self.lastRefreshState, last.selected == selected && last.hidden == hidden && abs(last.alpha - alpha) < 0.001 && last.radius == radius && last.hasDraft == hasDraft && last.avatarBlur == designer.blurFromAvatar && last.status == status {
             return
         }
-        self.lastRefreshState = (selected, hidden, alpha, hasDraft, status)
+        self.lastRefreshState = (selected, hidden, alpha, radius, hasDraft, designer.blurFromAvatar, status)
+        let showAvatarBlur = self.allowsMedia && selected == nil
+        self.avatarBlurLabel.isHidden = !showAvatarBlur
+        self.avatarBlurSwitch.isHidden = !showAvatarBlur
+        self.avatarBlurSwitch.isOn = designer.blurFromAvatar
+        self.opacityIcon.isHidden = showAvatarBlur
+        self.opacitySlider.isHidden = showAvatarBlur
         if let selected {
             self.titleLabel.text = status ?? ayuDesignerElementTitle(selected, locale: self.locale)
             self.hideButton.isEnabled = true
@@ -188,10 +229,30 @@ private final class AyuProfileDesignerPanel: UIView {
             self.opacitySlider.isEnabled = false
             self.opacitySlider.value = 1.0
         }
-        self.deleteButton.isHidden = !(selected.map { AyuGramProfileDesigner.isSticker($0) } ?? false)
+        let isSticker = selected.map(AyuGramProfileDesigner.isSticker) ?? false
+        self.deleteButton.isHidden = !isSticker
+        let hideCorners = !isSticker
+        if self.cornerSlider.isHidden != hideCorners {
+            self.cornerLabel.isHidden = hideCorners
+            self.cornerSlider.isHidden = hideCorners
+            self.cornerValue.isHidden = hideCorners
+            self.invalidateIntrinsicContentSize()
+        }
+        if isSticker {
+            self.cornerSlider.isEnabled = !hidden
+            if !self.cornerSlider.isTracking {
+                self.cornerSlider.value = Float(radius)
+            }
+            self.cornerValue.text = "\(Int(radius.rounded())) pt"
+            self.cornerSlider.accessibilityValue = self.cornerValue.text
+        }
         self.mediaButton.isEnabled = status == nil
-        self.resetAllButton.isEnabled = !designer.draft.filter({ !AyuGramProfileDesigner.isSticker($0.key) }).isEmpty
+        self.resetAllButton.isEnabled = designer.blurFromAvatar || !designer.draft.filter({ !AyuGramProfileDesigner.isSticker($0.key) }).isEmpty
         self.setNeedsLayout()
+    }
+
+    override var intrinsicContentSize: CGSize {
+        return CGSize(width: 520.0, height: self.cornerSlider.isHidden ? 148.0 : 190.0)
     }
 
     override func layoutSubviews() {
@@ -209,10 +270,21 @@ private final class AyuProfileDesignerPanel: UIView {
         self.titleLabel.frame = CGRect(x: inset, y: 14.0, width: max(40.0, right - inset), height: 22.0)
         self.opacityIcon.frame = CGRect(x: inset, y: 48.0, width: 22.0, height: 30.0)
         self.opacitySlider.frame = CGRect(x: inset + 30.0, y: 48.0, width: width - 30.0, height: 30.0)
-        self.resetAllButton.frame = CGRect(x: inset, y: 92.0, width: 110.0, height: 44.0)
+        self.avatarBlurSwitch.sizeToFit()
+        self.avatarBlurSwitch.center = CGPoint(x: bounds.width - inset - self.avatarBlurSwitch.bounds.width / 2.0, y: 63.0)
+        self.avatarBlurLabel.frame = CGRect(x: inset, y: 48.0, width: max(0.0, self.avatarBlurSwitch.frame.minX - inset - 12.0), height: 30.0)
+        let labelWidth = min(floor(width * 0.38), ceil(self.cornerLabel.intrinsicContentSize.width))
+        self.cornerLabel.frame = CGRect(x: inset, y: 90.0, width: labelWidth, height: 30.0)
+        self.cornerValue.frame = CGRect(x: bounds.width - inset - 44.0, y: 90.0, width: 44.0, height: 30.0)
+        self.cornerSlider.frame = CGRect(x: self.cornerLabel.frame.maxX + 12.0, y: 90.0, width: max(0.0, width - labelWidth - 64.0), height: 30.0)
+        let actionsY = bounds.height - 56.0
+        let resetWidth = min(110.0, floor(width / 3.0))
+        let saveWidth = min(128.0, floor(width * 0.38))
+        self.resetAllButton.frame = CGRect(x: inset, y: actionsY, width: resetWidth, height: 44.0)
         self.resetAllButton.contentHorizontalAlignment = .leading
-        self.saveButton.frame = CGRect(x: bounds.width - inset - 128.0, y: 92.0, width: 128.0, height: 44.0)
-        self.cancelButton.frame = CGRect(x: self.saveButton.frame.minX - 96.0, y: 92.0, width: 88.0, height: 44.0)
+        self.saveButton.frame = CGRect(x: bounds.width - inset - saveWidth, y: actionsY, width: saveWidth, height: 44.0)
+        let cancelWidth = min(88.0, max(0.0, width - resetWidth - saveWidth - 16.0))
+        self.cancelButton.frame = CGRect(x: self.saveButton.frame.minX - 8.0 - cancelWidth, y: actionsY, width: cancelWidth, height: 44.0)
         self.spinner.center = CGPoint(x: self.saveButton.bounds.midX, y: self.saveButton.bounds.midY)
     }
 
@@ -247,10 +319,15 @@ private final class AyuProfileDesignerPanel: UIView {
                 item.scale = 1.0
                 item.alpha = 1.0
                 item.hidden = false
+                item.cornerRadius = nil
             }
         } else {
             designer.reset(selected)
         }
+    }
+
+    @objc private func avatarBlurChanged() {
+        AyuGramProfileDesigner.shared.setBlurFromAvatar(self.avatarBlurSwitch.isOn)
     }
 
     @objc private func opacityChanged() {
@@ -261,6 +338,18 @@ private final class AyuProfileDesignerPanel: UIView {
         let value = Double(self.opacitySlider.value)
         designer.update(selected) { item in
             item.alpha = value
+        }
+    }
+
+    @objc private func cornerChanged() {
+        let designer = AyuGramProfileDesigner.shared
+        guard let selected = designer.selected, AyuGramProfileDesigner.isSticker(selected) else {
+            return
+        }
+        let value = Double(self.cornerSlider.value.rounded())
+        self.cornerSlider.value = Float(value)
+        if (designer.item(selected).cornerRadius ?? AyuGramProfileLayoutItem.defaultCornerRadius) != value {
+            designer.update(selected) { $0.cornerRadius = value }
         }
     }
 
@@ -284,7 +373,7 @@ private final class AyuProfileDesignerHostBox {
 private final class AyuProfileDesignerSession {
     let picker = AyuProfileMediaPicker()
     var exporter: AyuProfileVideoExporter?
-    var saving = false
+    var preparing = false
 }
 
 func ayuGramOpenProfileDesigner(context: AccountContext, push: @escaping (ViewController) -> Void, present: @escaping (ViewController) -> Void) {
@@ -330,121 +419,82 @@ func ayuGramOpenProfileDesigner(context: AccountContext, push: @escaping (ViewCo
                     return
                 }
                 Task { @MainActor in
-                    AyuGramProfileDesigner.shared.begin(peerId: rawId, layout: baseStyle.layout ?? [:])
+                    let designer = AyuGramProfileDesigner.shared
+                    guard designer.activePeerId == nil else { return }
+                    designer.begin(peerId: rawId, layout: baseStyle.layout ?? [:], blurFromAvatar: baseStyle.usesAvatarBlur, background: own.entry.background, stickerSlots: Set(own.entry.stickers.keys))
+                    let sessionId = designer.sessionId
                     guard let controller = await context.sharedContext.makePeerInfoController(context: context, updatedPresentationData: nil, peer: peer, mode: .myProfile, avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil) else {
-                        AyuGramProfileDesigner.shared.end()
+                        if designer.sessionId == sessionId {
+                            designer.end()
+                        }
                         showError("Ayu.Designer.LoadFailed")
                         return
                     }
+                    guard designer.sessionId == sessionId else { return }
                     let session = AyuProfileDesignerSession()
                     hostBox.controller = controller
                     session.picker.controller = controller
                     push(controller)
                     let panel = AyuProfileDesignerPanel(locale: locale, theme: presentationData.theme, allowsMedia: AyuGramVariant.isCustom)
-                    let layoutPanel: () -> Void = { [weak panel, weak controller] in
-                        guard let panel, let view = controller?.view else {
-                            return
-                        }
-                        let width = min(view.bounds.width - 24.0, 520.0)
-                        let bottom = view.safeAreaInsets.bottom
-                        panel.frame = CGRect(x: floor((view.bounds.width - width) / 2.0), y: view.bounds.height - bottom - 12.0 - 148.0, width: width, height: 148.0)
-                    }
+                    panel.translatesAutoresizingMaskIntoConstraints = false
                     controller.view.addSubview(panel)
+                    let safeArea = controller.view.safeAreaLayoutGuide
+                    NSLayoutConstraint.activate([
+                        panel.centerXAnchor.constraint(equalTo: safeArea.centerXAnchor),
+                        panel.bottomAnchor.constraint(equalTo: safeArea.bottomAnchor, constant: -12.0),
+                        panel.widthAnchor.constraint(lessThanOrEqualTo: safeArea.widthAnchor, constant: -24.0)
+                    ])
                     controller.view.disablesInteractiveTransitionGestureRecognizerNow = { [weak panel] in
                         guard let panel else {
                             return false
                         }
                         return !panel.isFinished
                     }
-                    layoutPanel()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: {
-                        layoutPanel()
-                        if let view = controller.view {
-                            view.bringSubviewToFront(panel)
-                        }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: { [weak panel, weak controller] in
+                        guard let panel, let view = controller?.view else { return }
+                        view.bringSubviewToFront(panel)
                     })
 
                     let finish: (@escaping () -> Void) -> Void = { [weak panel] proceed in
+                        guard designer.sessionId == sessionId, !designer.saving else { return }
                         panel?.markFinished()
-                        AyuGramProfileDesigner.shared.end()
+                        designer.end()
                         proceed()
                     }
-                    let discard: (@escaping () -> Void) -> Void = { proceed in
-                        for slot in AyuGramProfileDesigner.shared.uploadedStickers {
-                            if let mediaSlot = AyuGramProfileMediaSlot(rawValue: slot) {
-                                AyuGramProfileRelay.shared.removeBackground(accountId: accountId, slot: mediaSlot, completion: { _ in })
-                            }
-                        }
-                        finish(proceed)
-                    }
                     let save: (@escaping () -> Void) -> Void = { [weak panel] proceed in
-                        let designer = AyuGramProfileDesigner.shared
-                        if designer.isUploading {
+                        guard designer.sessionId == sessionId, !designer.saving else { return }
+                        if session.preparing {
                             showToast(i18n("Ayu.Designer.WaitUpload", locale))
                             return
                         }
-                        if session.saving {
-                            return
-                        }
-                        session.saving = true
                         panel?.setBusy(true)
-                        let removed = designer.removedStickers.compactMap { AyuGramProfileMediaSlot(rawValue: $0) }
-                        var style = baseStyle
-                        let layout = designer.draft.filter { !designer.removedStickers.contains($0.key) }
-                        style = AyuGramProfileStyle(accent: style.accent, plate: style.plate, opacity: style.opacity, list: style.list, avatar: style.avatar, title: style.title, blur: style.blur, layout: layout, top: style.top, bottom: style.bottom)
-                        let change: AyuGramProfileStyleChange = style.isStandard ? .clear : .set(style)
-                        let failed: () -> Void = {
-                            session.saving = false
+                        designer.save(accountId: accountId, baseStyle: baseStyle, progress: { value in
+                            panel?.statusText = i18n("Ayu.ProfileExtras.Uploading", locale, "\(Int((value * 100.0).rounded()))%")
+                        }, completion: { success in
+                            panel?.statusText = nil
                             panel?.setBusy(false)
-                            showError("Ayu.Designer.SaveFailed")
-                        }
-                        let writeStyle: () -> Void = {
-                            AyuGramProfileRelay.shared.updateOwn(accountId: accountId, patch: AyuGramProfilePatch(style: change), completion: { result in
-                                DispatchQueue.main.async {
-                                    switch result {
-                                    case .success:
-                                        session.saving = false
-                                        panel?.setBusy(false)
-                                        designer.markSaved()
-                                        finish(proceed)
-                                        let data = context.sharedContext.currentPresentationData.with { $0 }
-                                        present(UndoOverlayController(presentationData: data, content: .succeed(text: i18n("Ayu.Designer.Saved", locale), timeout: nil, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }))
-                                    case .failure:
-                                        failed()
-                                    }
-                                }
-                            })
-                        }
-                        func removeNext(_ list: [AyuGramProfileMediaSlot]) {
-                            guard let slot = list.first else {
-                                writeStyle()
-                                return
+                            if success {
+                                finish(proceed)
+                                let data = context.sharedContext.currentPresentationData.with { $0 }
+                                present(UndoOverlayController(presentationData: data, content: .succeed(text: i18n("Ayu.Designer.Saved", locale), timeout: nil, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }))
+                            } else {
+                                showError(designer.hasPublishedMedia ? "Ayu.Designer.PartialSave" : "Ayu.Designer.SaveFailed")
                             }
-                            AyuGramProfileRelay.shared.removeBackground(accountId: accountId, slot: slot, completion: { result in
-                                DispatchQueue.main.async {
-                                    if case .failure = result {
-                                        failed()
-                                    } else {
-                                        removeNext(Array(list.dropFirst()))
-                                    }
-                                }
-                            })
-                        }
-                        removeNext(removed)
+                        })
                     }
                     let requestExit: (@escaping () -> Void) -> Void = { proceed in
-                        let designer = AyuGramProfileDesigner.shared
+                        guard designer.sessionId == sessionId, !designer.saving else { return }
                         guard designer.hasChanges else {
                             finish(proceed)
                             return
                         }
                         let data = context.sharedContext.currentPresentationData.with { $0 }
-                        present(textAlertController(context: context, title: i18n("Ayu.Designer.ExitTitle", locale), text: i18n("Ayu.Designer.ExitText", locale), actions: [
+                        present(textAlertController(context: context, title: i18n("Ayu.Designer.ExitTitle", locale), text: i18n(designer.hasPublishedMedia ? "Ayu.Designer.PartialSave" : "Ayu.Designer.ExitText", locale), actions: [
                             TextAlertAction(type: .defaultAction, title: i18n("Ayu.Designer.Save", locale), action: {
                                 save(proceed)
                             }),
                             TextAlertAction(type: .destructiveAction, title: i18n("Ayu.Designer.Discard", locale), action: {
-                                discard(proceed)
+                                finish(proceed)
                             }),
                             TextAlertAction(type: .genericAction, title: data.strings.Common_Cancel, action: {})
                         ], actionLayout: .vertical))
@@ -473,74 +523,50 @@ func ayuGramOpenProfileDesigner(context: AccountContext, push: @escaping (ViewCo
                         AyuGramProfileDesigner.shared.removeSticker(slot)
                     }
                     session.picker.completion = { [weak panel, weak session] url, isVideo in
+                        guard let session, designer.sessionId == sessionId, !session.preparing, !designer.saving else {
+                            if let url { try? FileManager.default.removeItem(at: url) }
+                            return
+                        }
                         guard let url else {
                             showError("Ayu.Designer.MediaFailed")
                             return
                         }
-                        let designer = AyuGramProfileDesigner.shared
-                        guard designer.isActive(peerId: rawId) else {
-                            try? FileManager.default.removeItem(at: url)
-                            return
-                        }
-                        guard let slot = designer.freeStickerSlot(occupied: Set(AyuGramProfileRelay.shared.stickerMedia(rawId: rawId).keys)), let mediaSlot = AyuGramProfileMediaSlot(rawValue: slot) else {
+                        guard let slot = designer.freeStickerSlot() else {
                             try? FileManager.default.removeItem(at: url)
                             showToast(i18n("Ayu.Designer.MediaLimit", locale, "\(AyuGramProfileLayoutItem.stickerSlots.count)"))
                             return
                         }
+                        session.preparing = true
                         panel?.statusText = i18n("Ayu.ProfileExtras.Preparing", locale)
-                        let upload: (AyuPreparedProfileMedia) -> Void = { prepared in
-                            guard designer.isActive(peerId: rawId) else {
-                                panel?.statusText = nil
+                        let preparedMedia: (AyuPreparedProfileMedia?) -> Void = { [weak session] prepared in
+                            session?.preparing = false
+                            panel?.statusText = nil
+                            guard designer.sessionId == sessionId else {
+                                if let prepared { try? FileManager.default.removeItem(at: prepared.url) }
                                 return
                             }
-                            let aspect = prepared.width > 0 && prepared.height > 0 ? Double(prepared.width) / Double(prepared.height) : 1.0
-                            designer.beginStickerUpload(slot: slot, preview: AyuGramProfileStickerPreview(url: prepared.url, isVideo: prepared.isVideo, aspect: aspect))
-                            panel?.statusText = i18n("Ayu.ProfileExtras.Uploading", locale, "0%")
-                            AyuGramProfileRelay.shared.uploadBackground(accountId: accountId, slot: mediaSlot, file: prepared.url, mime: prepared.mime, width: prepared.width, height: prepared.height, progress: { value in
-                                panel?.statusText = i18n("Ayu.ProfileExtras.Uploading", locale, "\(Int((value * 100.0).rounded()))%")
-                            }, completion: { result in
-                                panel?.statusText = nil
-                                switch result {
-                                case .success:
-                                    if designer.isActive(peerId: rawId) {
-                                        designer.finishStickerUpload(slot: slot, success: true)
-                                    } else {
-                                        AyuGramProfileRelay.shared.removeBackground(accountId: accountId, slot: mediaSlot, completion: { _ in })
-                                    }
-                                case .failure:
-                                    if designer.isActive(peerId: rawId) {
-                                        designer.finishStickerUpload(slot: slot, success: false)
-                                    }
-                                    showError("Ayu.Designer.MediaFailed")
-                                }
-                            })
+                            guard let prepared, designer.stageSticker(slot: slot, file: prepared.url, isVideo: prepared.isVideo, mime: prepared.mime, width: prepared.width, height: prepared.height) else {
+                                if let prepared { try? FileManager.default.removeItem(at: prepared.url) }
+                                showError("Ayu.Designer.MediaFailed")
+                                return
+                            }
                         }
                         if isVideo {
                             let exporter = AyuProfileVideoExporter(source: url, maxSeconds: limits.seconds, maxBytes: min(limits.video, 8388608), progress: { value in
                                 panel?.statusText = i18n("Ayu.ProfileExtras.Preparing", locale) + " \(Int((value * 100.0).rounded()))%"
-                            }, completion: { prepared in
+                            }, completion: { [weak session] prepared in
                                 session?.exporter = nil
                                 try? FileManager.default.removeItem(at: url)
-                                if let prepared {
-                                    upload(prepared)
-                                } else {
-                                    panel?.statusText = nil
-                                    showError("Ayu.Designer.MediaFailed")
-                                }
+                                preparedMedia(prepared)
                             })
-                            session?.exporter = exporter
+                            session.exporter = exporter
                             exporter.start()
                         } else {
                             DispatchQueue.global(qos: .userInitiated).async {
                                 let prepared = ayuPrepareProfilePhoto(url, maxBytes: limits.photo)
                                 try? FileManager.default.removeItem(at: url)
                                 DispatchQueue.main.async {
-                                    if let prepared {
-                                        upload(prepared)
-                                    } else {
-                                        panel?.statusText = nil
-                                        showError("Ayu.Designer.MediaFailed")
-                                    }
+                                    preparedMedia(prepared)
                                 }
                             }
                         }

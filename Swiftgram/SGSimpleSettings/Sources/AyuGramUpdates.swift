@@ -1,16 +1,26 @@
 import Foundation
+import CoreFoundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 public struct AyuGramUpdateInfo: Equatable {
     public let build: Int
     public let version: String
     public let url: String
     /// Direct IPA links by variant ("standard", "custom"), used to install the update.
-    public var ipa: [String: String] = [:]
+    public fileprivate(set) var ipa: [String: String] = [:]
 }
 
 /// Checks the published update manifest. Only the manifest is downloaded; nothing
 /// about the user or the device is sent. The manifest also carries the block list.
 public final class AyuGramUpdates {
+    public enum CheckResult: Equatable {
+        case available(AyuGramUpdateInfo)
+        case current
+        case failed
+    }
+
     public static let shared = AyuGramUpdates()
     public static let didChange = Notification.Name("AyuGram.Updates.didChange")
     public static let manifestURL = URL(string: "https://raw.githubusercontent.com/mapix3/AyuGram-iOS/standard/update.json")!
@@ -46,60 +56,125 @@ public final class AyuGramUpdates {
         NotificationCenter.default.post(name: Self.didChange, object: self)
     }
 
-    /// Parses the manifest; only https links are accepted.
     private static let customPostKey = "ayugram.updates.customPost"
 
     public static func customPost(completion: @escaping (String) -> Void) {
-        let cached = UserDefaults.standard.string(forKey: customPostKey)
+        let cached = channelLink(UserDefaults.standard.string(forKey: customPostKey))
         var request = URLRequest(url: Self.manifestURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
         request.httpMethod = "GET"
-        URLSession.shared.dataTask(with: request, completionHandler: { data, _, _ in
+        let session = URLSession(configuration: .ephemeral)
+        session.dataTask(with: request, completionHandler: { data, response, error in
+            session.finishTasksAndInvalidate()
             var result = cached ?? Self.channelURL
-            if let data, let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let post = object["customPost"] as? String, post.hasPrefix("https://t.me/") {
+            if let data = Self.manifestData(data, response: response, error: error),
+               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let post = Self.channelLink(object["customPost"] as? String) {
                 UserDefaults.standard.set(post, forKey: customPostKey)
                 result = post
             }
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { [result] in
                 completion(result)
             }
         }).resume()
     }
 
     public static func parse(_ data: Data, currentBuild: Int) -> AyuGramUpdateInfo? {
-        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let build = (object["build"] as? Int) ?? (object["build"] as? String).flatMap(Int.init),
-              build > currentBuild,
-              let url = object["url"] as? String, url.hasPrefix("https://") else { return nil }
-        let version = (object["version"] as? String) ?? String(build)
-        var info = AyuGramUpdateInfo(build: build, version: version, url: url)
-        if let ipa = object["ipa"] as? [String: String] {
-            info.ipa = ipa.filter { $0.value.hasPrefix("https://") }
-        }
+        guard case let .available(info) = result(data: data, statusCode: 200, currentBuild: currentBuild) else { return nil }
         return info
     }
 
+    static func manifestData(_ data: Data?, response: URLResponse?, error: Error?) -> Data? {
+        guard error == nil, let response = response as? HTTPURLResponse,
+              response.url?.absoluteString == manifestURL.absoluteString, response.statusCode == 200,
+              let data, !data.isEmpty, data.count <= 16384 else { return nil }
+        return data
+    }
+
+    static func channelLink(_ text: String?) -> String? {
+        guard let text else { return nil }
+        if text == channelURL || text == channelURL + "/" { return channelURL }
+        let prefix = channelURL + "/"
+        guard text.hasPrefix(prefix) else { return nil }
+        let suffix = text.dropFirst(prefix.count)
+        guard let post = Int64(suffix), post > 0, String(post) == suffix else { return nil }
+        return text
+    }
+
+    private static func releaseLinks(_ links: [String: String], build: Int) -> [String: String] {
+        let base = "https://github.com/mapix3/AyuGram-iOS/releases/download/build-\(build)/"
+        let custom = base + "AyuGram-custom-\(build).ipa"
+        let standard = base + "AyuGram-standard-\(build).ipa"
+        var result: [String: String] = [:]
+        if links["custom"] == custom { result["custom"] = custom }
+        if let value = links["standard"], value == standard || value == custom {
+            result["standard"] = value
+        }
+        return result
+    }
+
+    static func result(data: Data?, statusCode: Int?, currentBuild: Int) -> CheckResult {
+        guard statusCode == 200, let data, data.count <= 16384,
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let url = channelLink(object["url"] as? String) else { return .failed }
+        let build: Int
+        if let number = object["build"] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(), let value = number as? Int {
+            build = value
+        } else if let text = object["build"] as? String, let value = Int(text) {
+            build = value
+        } else {
+            return .failed
+        }
+        guard build > 0 else { return .failed }
+        guard build > currentBuild else { return .current }
+        let version = (object["version"] as? String) ?? String(build)
+        var info = AyuGramUpdateInfo(build: build, version: version, url: url)
+        if let ipa = object["ipa"] as? [String: String] {
+            info.ipa = releaseLinks(ipa, build: build)
+        }
+        return .available(info)
+    }
+
+    func apply(_ result: CheckResult) {
+        let info: AyuGramUpdateInfo?
+        switch result {
+        case .failed: return
+        case .current: info = nil
+        case let .available(value): info = value
+        }
+        self.lock.lock()
+        let changed = self.available != info
+        self.available = info
+        self.lock.unlock()
+        if changed {
+            NotificationCenter.default.post(name: Self.didChange, object: self)
+        }
+    }
+
     public func check(completion: @escaping (AyuGramUpdateInfo?) -> Void) {
+        self.checkResult { result in
+            if case let .available(info) = result {
+                completion(info)
+            } else {
+                completion(nil)
+            }
+        }
+    }
+
+    public func checkResult(completion: @escaping (CheckResult) -> Void) {
         var request = URLRequest(url: Self.manifestURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         request.httpMethod = "GET"
         let session = URLSession(configuration: .ephemeral)
         let current = currentBuild
-        session.dataTask(with: request) { [weak self] data, response, _ in
-            var info: AyuGramUpdateInfo?
-            if let data, data.count <= 16384, (response as? HTTPURLResponse)?.statusCode == 200 {
-                info = Self.parse(data, currentBuild: current)
+        session.dataTask(with: request) { [weak self] data, response, error in
+            let data = Self.manifestData(data, response: response, error: error)
+            let result = Self.result(data: data, statusCode: 200, currentBuild: current)
+            if result != .failed, let data {
                 Self.manifestObserver?(data)
             }
             session.finishTasksAndInvalidate()
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.lock.lock()
-                let changed = self.available != info
-                self.available = info
-                self.lock.unlock()
-                if changed {
-                    NotificationCenter.default.post(name: Self.didChange, object: self)
-                }
-                completion(info)
+            DispatchQueue.main.async { [weak self] in
+                self?.apply(result)
+                completion(result)
             }
         }.resume()
     }

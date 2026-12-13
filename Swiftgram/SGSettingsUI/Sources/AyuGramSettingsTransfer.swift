@@ -49,6 +49,9 @@ func ayuGramExportSettings(context: AccountContext, present: @escaping (ViewCont
             DispatchQueue.main.async {
                 progress.dismiss()
                 guard let (url, summary) = result, let window = context.sharedContext.mainWindow else {
+                    if let (url, _) = result {
+                        try? FileManager.default.removeItem(at: url)
+                    }
                     ayuSettingsAlert(context: context, title: nil, text: i18n("Ayu.Settings.ExportFailed", locale), present: present)
                     return
                 }
@@ -58,6 +61,7 @@ func ayuGramExportSettings(context: AccountContext, present: @escaping (ViewCont
                     activity.popoverPresentationController?.sourceRect = CGRect(origin: CGPoint(x: view.bounds.midX, y: view.bounds.midY), size: CGSize(width: 1.0, height: 1.0))
                 }
                 activity.completionWithItemsHandler = { _, completed, _, _ in
+                    try? FileManager.default.removeItem(at: url)
                     if completed && summary.skippedFiles > 0 {
                         ayuSettingsAlert(context: context, title: nil, text: i18n("Ayu.Settings.ExportSkipped", locale, "\(summary.skippedFiles)"), present: present)
                     }
@@ -112,7 +116,11 @@ func ayuGramImportSettings(context: AccountContext, present: @escaping (ViewCont
         }
         let summary = AyuGramSettingsBackup.describe(payload)
         var text = i18n("Ayu.Settings.ImportConfirm", locale, "\(summary.settings)", "\(summary.files)")
-        if let build = payload["build"] as? String, !build.isEmpty {
+        if summary.skippedFiles > 0 {
+            text += "\n" + i18n("Ayu.Settings.ExportSkipped", locale, "\(summary.skippedFiles)")
+        }
+        if let build = payload["build"] as? String, !build.isEmpty, build.utf8.count <= 64,
+           build.allSatisfy({ "0123456789. ()-".contains($0) }) {
             text += "\n\n" + i18n("Ayu.Settings.ImportFrom", locale, build)
         }
         present(textAlertController(context: context, title: i18n("Ayu.Settings.Import", locale), text: text, actions: [

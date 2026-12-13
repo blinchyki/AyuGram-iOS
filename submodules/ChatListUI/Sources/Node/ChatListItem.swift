@@ -1272,6 +1272,16 @@ private final class ChatListMediaPreviewNode: ASDisplayNode {
 private let telegramCodeRegex = try? NSRegularExpression(pattern: "(?<=: )\\b\\d{5,8}\\b(?=\\.)", options: [])
 private let loginCodeRegex = try? NSRegularExpression(pattern: "\\b\\d{5,8}\\b", options: [])
 
+func chatListRowFontHeights(title: TextNodeLayout, measure: TextNodeLayout, minimumTitleSize: CGFloat?, lineSpacing: CGFloat) -> (title: CGFloat, line: CGFloat) {
+    guard let minimumTitleSize else {
+        return (title.size.height, measure.size.height)
+    }
+    let systemFont = UIFont.systemFont(ofSize: minimumTitleSize, weight: .medium)
+    let glyphHeight = floor(systemFont.ascender - systemFont.descender)
+    let minimumLineHeight = glyphHeight + floor(glyphHeight * lineSpacing)
+    return (max(title.size.height, minimumLineHeight * CGFloat(title.numberOfLines)), max(measure.size.height, minimumLineHeight))
+}
+
 public class ChatListItemNode: ItemListRevealOptionsItemNode {
     final class TopicItemNode: ASDisplayNode {
         let topicTitleNode: TextNode
@@ -2633,7 +2643,8 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
         let sgAvatarScaleDivisor: CGFloat = SGCompactMessagePreviewLayout.avatarScaleDivisor(compactChatList: sgCompactChatList, compactMessagePreview: sgCompactMessagePreview)
         
         return { [weak self] item, params, first, last, firstWithHeader, nextIsPinned, nextHasActiveRevealControls in
-            let titleFont = Font.medium(floor(item.presentationData.fontSize.itemListBaseFontSize * 16.0 / 17.0))
+            let titleFontSize = floor(item.presentationData.fontSize.itemListBaseFontSize * 16.0 / 17.0)
+            let titleFont = Font.medium(titleFontSize)
             let textFont = Font.regular(floor(item.presentationData.fontSize.itemListBaseFontSize * 15.0 / 17.0))
             let italicTextFont = Font.italic(floor(item.presentationData.fontSize.itemListBaseFontSize * 15.0 / 17.0))
             let dateFont = Font.regular(floor(item.presentationData.fontSize.itemListBaseFontSize * 14.0 / 17.0))
@@ -4529,25 +4540,31 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             
             let (measureLayout, measureApply) = makeMeasureLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: " ", font: titleFont, textColor: .black), backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: titleRectWidth, height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
             
+            let fixedAndroidHeight = AyuAndroidUI.isEnabled && !sgCompactChatList && !item.isSideListCompactPeerRow && !(item.interaction.isSideListMode && item.interaction.isInlineMode)
+            let rowHeights = chatListRowFontHeights(
+                title: titleLayout, measure: measureLayout,
+                minimumTitleSize: AyuGramFontOverride.isActive && !fixedAndroidHeight ? titleFontSize : nil,
+                lineSpacing: titleArguments.lineSpacing
+            )
             let titleSpacing: CGFloat = -1.0
             let authorSpacing: CGFloat = -3.0
             var itemHeight: CGFloat = 8.0 * 2.0 + 1.0
             itemHeight -= 21.0
             if case let .peer(peerData) = item.content, let customMessageListData = peerData.customMessageListData, customMessageListData.commandPrefix != nil {
-                itemHeight += measureLayout.size.height * 2.0
+                itemHeight += rowHeights.line * 2.0
                 itemHeight += 20.0
             } else if item.isSideListCompactPeerRow || (item.interaction.isSideListMode && item.interaction.isInlineMode) {
                 // The side list's rows fit their preview (one or two lines), as in the design.
                 let textLineCount = CGFloat(max(1, min(2, textLayout.numberOfLines)))
-                itemHeight = titleLayout.size.height + measureLayout.size.height * textLineCount + 24.0
+                itemHeight = rowHeights.title + rowHeights.line * textLineCount + 24.0
             } else {
-                itemHeight += titleLayout.size.height
-                itemHeight += measureLayout.size.height * 3.0
+                itemHeight += rowHeights.title
+                itemHeight += rowHeights.line * 3.0
                 itemHeight += titleSpacing
                 itemHeight += authorSpacing
             }
             itemHeight = itemHeight / (sgCompactChatList ? 1.5 : 1.0)
-            if AyuAndroidUI.isEnabled && !sgCompactChatList && !item.isSideListCompactPeerRow && !(item.interaction.isSideListMode && item.interaction.isInlineMode) {
+            if fixedAndroidHeight {
                 itemHeight = 72.0
             }
             // A side-list row centers its title and preview between the paddings.
@@ -5336,9 +5353,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     let titleFrame = CGRect(origin: CGPoint(x: contentRect.origin.x + titleOffset, y: contentRect.origin.y + UIScreenPixel + sgCompactMessagePreviewVerticalOffset), size: titleLayout.size)
                     strongSelf.titleNode.frame = titleFrame
                     
-                    let authorNodeFrame = CGRect(origin: CGPoint(x: contentRect.origin.x - 1.0, y: contentRect.minY + titleLayout.size.height - 2.0 + sgCompactMessagePreviewVerticalOffset), size: authorLayout)
+                    let authorNodeFrame = CGRect(origin: CGPoint(x: contentRect.origin.x - 1.0, y: contentRect.minY + rowHeights.title - 2.0 + sgCompactMessagePreviewVerticalOffset), size: authorLayout)
                     strongSelf.authorNode.frame = authorNodeFrame
-                    let textNodeFrame = CGRect(origin: CGPoint(x: contentRect.origin.x - 1.0, y: contentRect.minY + titleLayout.size.height - 2.0 + (authorLayout.height.isZero ? 0.0 : (authorLayout.height - 3.0)) + sgCompactMessagePreviewVerticalOffset + sgCompactMessagePreviewTitleTextSpacing), size: textLayout.size)
+                    let textNodeFrame = CGRect(origin: CGPoint(x: contentRect.origin.x - 1.0, y: contentRect.minY + rowHeights.title - 2.0 + (authorLayout.height.isZero ? 0.0 : (authorLayout.height - 3.0)) + sgCompactMessagePreviewVerticalOffset + sgCompactMessagePreviewTitleTextSpacing), size: textLayout.size)
                     
                     if let topForumTopicRect, !isSearching {
                         let compoundHighlightingNode: LinkHighlightingNode
@@ -5546,7 +5563,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         let sgCompactMessagePreviewTagListOffset = max(0.0, SGCompactMessagePreviewLayout.textBlockOffset(sizeFactor: sizeFactor, compactMessagePreview: sgCompactMessagePreview, compactChatList: sgCompactChatList, hasAuthorLine: false) - floorToScreenPixels(4.0 * sizeFactor))
                         //
                         
-                        let itemTagListFrame = CGRect(origin: CGPoint(x: contentRect.minX, y: contentRect.minY + measureLayout.size.height * 2.0 + floorToScreenPixels(2.0 * sizeFactor) + sgCompactMessagePreviewTagListOffset), size: CGSize(width: contentRect.width, height: floorToScreenPixels(20.0 * sizeFactor)))
+                        let itemTagListFrame = CGRect(origin: CGPoint(x: contentRect.minX, y: contentRect.minY + rowHeights.line * 2.0 + floorToScreenPixels(2.0 * sizeFactor) + sgCompactMessagePreviewTagListOffset), size: CGSize(width: contentRect.width, height: floorToScreenPixels(20.0 * sizeFactor)))
                         
                         var itemTagListTransition = transition
                         let itemTagList: ComponentView<Empty>

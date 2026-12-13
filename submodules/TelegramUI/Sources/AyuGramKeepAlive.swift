@@ -7,6 +7,7 @@ import Intents
 import SwiftSignalKit
 import TelegramCore
 import TelegramPresentationData
+import TelegramUIPreferences
 import TelegramStringFormatting
 import LocalizedPeerData
 import SGSimpleSettings
@@ -483,27 +484,31 @@ final class AyuGramBackgroundNotifier {
     private(set) static weak var current: AyuGramBackgroundNotifier?
 
     private let presentationData: () -> PresentationData?
+    private let notificationSettings: () -> InAppNotificationSettings
     private let disposables = DisposableDict<AccountRecordId>()
     private var accountIds = Set<AccountRecordId>()
     private let readDisposables = DisposableDict<AccountRecordId>()
+    private let soundDisposables = DisposableDict<AccountRecordId>()
     private var accounts: [AccountRecordId: Account] = [:]
     private var seenGroups = Set<String>()
     private var seenGroupOrder: [String] = []
     private var loadingAvatars = Set<String>()
     private var pending: [AccountRecordId: [EnginePeer.Id: [(identifier: String, index: EngineMessage.Index)]]] = [:]
 
-    init(presentationData: @escaping () -> PresentationData?) {
+    init(presentationData: @escaping () -> PresentationData?, notificationSettings: @escaping () -> InAppNotificationSettings) {
         self.presentationData = presentationData
+        self.notificationSettings = notificationSettings
         AyuGramBackgroundNotifier.current = self
     }
 
     deinit {
         self.disposables.dispose()
         self.readDisposables.dispose()
+        self.soundDisposables.dispose()
     }
 
     private static var usesBark: Bool {
-        if let barkKey = UserDefaults.standard.string(forKey: "ayuGram.pushRelay.barkKey"), !barkKey.isEmpty {
+        if !UserDefaults.standard.bool(forKey: "ayuGram.pushRelay.disablePending"), let barkKey = UserDefaults.standard.string(forKey: "ayuGram.pushRelay.barkKey"), !barkKey.isEmpty {
             return true
         }
         return false
@@ -531,12 +536,21 @@ final class AyuGramBackgroundNotifier {
 
     private var primaryId: AccountRecordId?
 
+    private var allowsPreview: Bool {
+        return AyuGramBackgroundNotifier.isEnabled || self.notificationSettings().displayPreviews
+    }
+
+    private func allows(accountId: AccountRecordId) -> Bool {
+        return self.accounts[accountId] != nil && AyuGramNotificationPolicy.allows(accountId: accountId.int64, primaryId: self.primaryId?.int64, allAccounts: self.notificationSettings().displayNotificationsFromAllAccounts)
+    }
+
     func update(primary: AccountRecordId?, accounts: [(AccountRecordId, Account)]) {
         self.primaryId = primary
         let ids = Set(accounts.map { $0.0 })
         for id in self.accountIds.subtracting(ids) {
             self.disposables.set(nil, forKey: id)
             self.readDisposables.set(nil, forKey: id)
+            self.soundDisposables.set(nil, forKey: id)
             self.accounts[id] = nil
             self.pending[id] = nil
         }
@@ -545,21 +559,23 @@ final class AyuGramBackgroundNotifier {
         }
         for (id, account) in accounts where !self.accountIds.contains(id) {
             let accountPeerId = account.peerId
-            self.disposables.set((account.stateManager.notificationMessages
+            self.soundDisposables.set(AyuGramNotificationSound.prepareSelectedSounds(account: account), forKey: id)
+            self.disposables.set((account.stateManager.notificationMessagesWithSound
             |> deliverOnMainQueue).startStrict(next: { [weak self, weak account] list in
-                guard let self, let account else {
+                guard let self, let account, self.allows(accountId: id) else {
                     return
                 }
                 let enabled = AyuGramBackgroundNotifier.isEnabled || id != self.primaryId
                 if !list.isEmpty {
                     NotificationCenter.default.post(name: AyuGramBackgroundNotifier.activityNotification, object: nil)
                 }
-                for (rawMessages, _, notify, _) in list {
+                for (rawMessages, _, notify, _, sound, displayContents) in list {
                     let messages = rawMessages.map { EngineMessage($0) }
-                    guard notify, let first = messages.first else {
+                    guard notify, let first = messages.first, sgNotificationOverride(message: first._asMessage()) != .disabled else {
                         continue
                     }
-                    if !AyuGramBackgroundLean.isActive, let peer = first.enginePeers[first.id.peerId] ?? first.author {
+                    let preview = displayContents && self.allowsPreview && first.id.peerId.namespace != Namespaces.Peer.SecretChat
+                    if preview, !AyuGramBackgroundLean.isActive, let peer = first.enginePeers[first.id.peerId] ?? first.author {
                         let _ = self.avatarData(account: account, accountId: id, peer: peer)
                     }
                     if !enabled {
@@ -576,9 +592,9 @@ final class AyuGramBackgroundNotifier {
                             self.seenGroups.remove(self.seenGroupOrder.removeFirst())
                         }
                     }
-                    let primary = messages.first(where: { !$0.text.isEmpty }) ?? first
-                    let pictureMessage = messages.first(where: { AyuGramBackgroundNotifier.picture(in: $0) != nil })
-                    self.post(account: account, accountId: id, accountPeerId: accountPeerId, message: primary, pictureMessage: pictureMessage, count: messages.count)
+                    let primary = preview ? (messages.first(where: { !$0.text.isEmpty }) ?? first) : first
+                    let pictureMessage = preview ? messages.first(where: { AyuGramBackgroundNotifier.picture(in: $0) != nil }) : nil
+                    self.post(account: account, accountId: id, accountPeerId: accountPeerId, message: primary, pictureMessage: pictureMessage, count: messages.count, sound: sound, displayContents: preview)
                 }
             }), forKey: id)
         }
@@ -600,7 +616,37 @@ final class AyuGramBackgroundNotifier {
         return nil
     }
 
-    private func post(account: Account, accountId: AccountRecordId, accountPeerId: EnginePeer.Id, message: EngineMessage, pictureMessage: EngineMessage?, count: Int) {
+    private struct DeliveryState {
+        let version: UInt32
+        let displayContents: Bool
+        let audible: Bool
+        let picture: EngineMessage?
+    }
+
+    private static func deliveryState(account: Account, id: EngineMessage.Id, pictureId: EngineMessage.Id?) -> Signal<DeliveryState?, NoError> {
+        return account.postbox.transaction { transaction -> DeliveryState? in
+            let original = messagesForNotification(transaction: transaction, id: id, alwaysReturnMessage: false)
+            guard let source = original.messages.first, source.id == id, original.notify || source.flags.contains(.WasScheduled) else {
+                return nil
+            }
+            let preview = original.displayContents && id.peerId.namespace != Namespaces.Peer.SecretChat
+            var picture: EngineMessage?
+            if preview, let pictureId, original.messages.contains(where: { $0.id == pictureId }) {
+                let candidate = id == pictureId ? original : messagesForNotification(transaction: transaction, id: pictureId, alwaysReturnMessage: false)
+                if candidate.displayContents, let image = candidate.messages.first, image.id == pictureId {
+                    let message = EngineMessage(image)
+                    if AyuGramBackgroundNotifier.picture(in: message) != nil {
+                        picture = message
+                    }
+                }
+            }
+            return DeliveryState(version: source.stableVersion, displayContents: preview, audible: original.sound != .none, picture: picture)
+        }
+        |> timeout(2.0, queue: Queue.mainQueue(), alternate: .single(nil))
+        |> take(1)
+    }
+
+    private func post(account: Account, accountId: AccountRecordId, accountPeerId: EnginePeer.Id, message: EngineMessage, pictureMessage: EngineMessage?, count: Int, sound: PeerMessageSound, displayContents: Bool) {
         guard let presentationData = self.presentationData() else {
             return
         }
@@ -641,16 +687,20 @@ final class AyuGramBackgroundNotifier {
                 }
             }
         }
-        let description = descriptionStringForMessage(contentSettings: ContentSettings.default, message: message, strings: strings, nameDisplayOrder: order, dateTimeFormat: presentationData.dateTimeFormat, accountPeerId: accountPeerId).0.string
-        var body = prefix + description
-        if count > 1 {
-            body += " (+\(count - 1))"
-        }
-
         let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = body
-        content.categoryIdentifier = category
+        let redact = {
+            content.title = "AyuGram"
+            content.body = strings.PUSH_LOCKED_MESSAGE("").string
+            content.categoryIdentifier = category == "c" ? "c" : "unknown"
+        }
+        if displayContents {
+            let description = descriptionStringForMessage(contentSettings: ContentSettings.default, message: message, strings: strings, nameDisplayOrder: order, dateTimeFormat: presentationData.dateTimeFormat, accountPeerId: accountPeerId).0.string
+            content.title = title
+            content.body = prefix + description + (count > 1 ? " (+\(count - 1))" : "")
+            content.categoryIdentifier = category
+        } else {
+            redact()
+        }
         content.threadIdentifier = "ayu-\(accountId.int64)-\(message.id.peerId.toInt64())"
         var userInfo: [AnyHashable: Any] = [
             "accountId": accountId.int64,
@@ -668,36 +718,55 @@ final class AyuGramBackgroundNotifier {
             }
             return false
         })
-        if !isSilent {
-            content.sound = .default
-        }
         let identifier = "m\(message.id.peerId.toInt64()):\(message.id.namespace):\(message.id.id)_\(accountId.int64)"
         self.track(accountId: accountId, peerId: message.id.peerId, identifier: identifier, index: message.index)
         let conversationId = "\(message.id.peerId.toInt64())"
-        let avatarData = (chatPeer ?? message.author).flatMap { self.avatarData(account: account, accountId: accountId, peer: $0) }
-        guard let pictureMessage, let representation = AyuGramBackgroundNotifier.pictureRepresentation(in: pictureMessage, side: 300) else {
-            self.deliver(content: content, identifier: identifier, title: title, conversationId: conversationId, avatar: avatarData, picture: nil)
-            return
+        let avatarData = displayContents ? (chatPeer ?? message.author).flatMap { self.avatarData(account: account, accountId: accountId, peer: $0) } : nil
+        var pictureSignal: Signal<Data?, NoError> = .single(nil)
+        var missingPictureId: Int32?
+        if displayContents, let pictureMessage, let representation = AyuGramBackgroundNotifier.pictureRepresentation(in: pictureMessage, side: 300) {
+            if let path = TelegramEngine(account: account).resources.completedResourcePath(id: EngineMediaResource(representation.resource).id), let value = try? Data(contentsOf: URL(fileURLWithPath: path)), UIImage(data: value) != nil {
+                pictureSignal = .single(value)
+            } else {
+                missingPictureId = pictureMessage.id.id
+                if !AyuGramBackgroundLean.isActive {
+                    pictureSignal = AyuGramBackgroundNotifier.loadPicture(account: account, message: pictureMessage, side: 300, timeout: 2.5)
+                }
+            }
         }
-        if let path = TelegramEngine(account: account).resources.completedResourcePath(id: EngineMediaResource(representation.resource).id), let value = try? Data(contentsOf: URL(fileURLWithPath: path)), UIImage(data: value) != nil {
-            self.deliver(content: content, identifier: identifier, title: title, conversationId: conversationId, avatar: avatarData, picture: value)
-            return
+        let peerId = message.id.peerId
+        let scheduled = message.flags.contains(.WasScheduled)
+        let canDeliver: () -> Bool = { [weak self, weak account] in
+            guard let self, let account, self.accounts[accountId] === account, self.allows(accountId: accountId), sgNotificationOverride(message: message._asMessage()) != .disabled,
+                  AyuGramBackgroundNotifier.isEnabled || accountId != self.primaryId else { return false }
+            return scheduled || self.pending[accountId]?[peerId]?.contains(where: { $0.identifier == identifier }) == true
         }
-        if AyuGramBackgroundLean.isActive {
-            content.categoryIdentifier = "ayu-" + category
-            userInfo["ayuPictureId"] = pictureMessage.id.id
-            content.userInfo = userInfo
-            self.deliver(content: content, identifier: identifier, title: title, conversationId: conversationId, avatar: avatarData, picture: nil)
-            return
+        let soundSignal = AyuGramNotificationSound.resolve(account: account, sound: isSilent ? .none : sound)
+        let state = AyuGramBackgroundNotifier.deliveryState(account: account, id: message.id, pictureId: pictureMessage?.id)
+        let _ = (combineLatest(soundSignal, pictureSignal)
+        |> take(1)
+        |> mapToSignal { sound, picture in
+            return state |> map { (sound, picture, $0) }
         }
-        let _ = (AyuGramBackgroundNotifier.loadPicture(account: account, message: pictureMessage, side: 300, timeout: 2.5)
-        |> take(1)).start(next: { [weak self] picture in
-            if picture == nil {
+        |> deliverOnMainQueue).start(next: { [weak self] sound, picture, current in
+            guard let self, let current, canDeliver() else { return }
+            let preview = displayContents && self.allowsPreview && current.displayContents && current.version == message.stableVersion
+            let includePicture = preview && current.picture != nil && current.picture?.stableVersion == pictureMessage?.stableVersion
+            content.sound = current.audible ? sound.notificationSound : nil
+            if !preview {
+                redact()
+            } else if includePicture, picture == nil, let missingPictureId {
                 content.categoryIdentifier = "ayu-" + category
-                userInfo["ayuPictureId"] = pictureMessage.id.id
+                userInfo["ayuPictureId"] = missingPictureId
+                userInfo["ayuMessageVersion"] = current.version
                 content.userInfo = userInfo
             }
-            self?.deliver(content: content, identifier: identifier, title: title, conversationId: conversationId, avatar: avatarData, picture: picture)
+            self.deliver(content: content, identifier: identifier, title: content.title, conversationId: conversationId, avatar: preview ? avatarData : nil, picture: includePicture ? picture : nil, retry: {
+                return state |> deliverOnMainQueue |> map { latest in
+                    guard let latest else { return false }
+                    return canDeliver() && (!preview || (self.allowsPreview && latest.displayContents && latest.version == current.version)) && (latest.audible || content.sound == nil)
+                }
+            })
         })
     }
 
@@ -827,20 +896,42 @@ final class AyuGramBackgroundNotifier {
     func loadPicture(notification: UNNotification, completion: @escaping () -> Void) {
         let request = notification.request
         let userInfo = request.content.userInfo
-        guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else {
+        guard let content = request.content.mutableCopy() as? UNMutableNotificationContent,
+              let accountIdValue = userInfo["accountId"] as? Int64,
+              let peerIdValue = userInfo["peerId"] as? Int64,
+              let namespace = userInfo["messageId.namespace"] as? Int32,
+              let originalId = userInfo["messageId.id"] as? Int32,
+              let id = userInfo["ayuPictureId"] as? Int32 else {
             completion()
             return
         }
+        let accountId = AccountRecordId(rawValue: accountIdValue)
+        let peerId = EnginePeer.Id(peerIdValue)
+        guard let account = self.accounts[accountId], self.allows(accountId: accountId), self.allowsPreview, peerId.namespace != Namespaces.Peer.SecretChat else {
+            completion()
+            return
+        }
+        let messageId = EngineMessage.Id(peerId: peerId, namespace: namespace, id: id)
+        let originalMessageId = EngineMessage.Id(peerId: peerId, namespace: namespace, id: originalId)
+        let allowedPicture = AyuGramBackgroundNotifier.deliveryState(account: account, id: originalMessageId, pictureId: messageId)
+        |> map { state -> EngineMessage? in
+            guard let state, let version = userInfo["ayuMessageVersion"] as? UInt32, version == state.version else { return nil }
+            return state.picture
+        }
         content.sound = nil
-        let restore: (Data?) -> Void = { picture in
-            if let picture {
-                let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("ayu-attachment-" + request.identifier.replacingOccurrences(of: ":", with: "-") + ".jpg")
-                if (try? picture.write(to: url)) != nil, let value = try? UNNotificationAttachment(identifier: "attachment", url: url, options: nil) {
-                    content.attachments = [value]
-                    if content.categoryIdentifier.hasPrefix("ayu-") {
-                        content.categoryIdentifier = String(content.categoryIdentifier.dropFirst(4))
-                    }
-                }
+        let restore: (Data?) -> Void = { [weak self, weak account] picture in
+            guard let self, let account, self.accounts[accountId] === account, self.allows(accountId: accountId), self.allowsPreview, let picture else {
+                completion()
+                return
+            }
+            let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("ayu-attachment-" + request.identifier.replacingOccurrences(of: ":", with: "-") + ".jpg")
+            guard (try? picture.write(to: url)) != nil, let value = try? UNNotificationAttachment(identifier: "attachment", url: url, options: nil) else {
+                completion()
+                return
+            }
+            content.attachments = [value]
+            if content.categoryIdentifier.hasPrefix("ayu-") {
+                content.categoryIdentifier = String(content.categoryIdentifier.dropFirst(4))
             }
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: request.identifier, content: content, trigger: nil), withCompletionHandler: { _ in
                 Queue.mainQueue().async {
@@ -848,18 +939,22 @@ final class AyuGramBackgroundNotifier {
                 }
             })
         }
-        guard let accountIdValue = userInfo["accountId"] as? Int64, let account = self.accounts[AccountRecordId(rawValue: accountIdValue)], let peerIdValue = userInfo["peerId"] as? Int64, let namespace = userInfo["messageId.namespace"] as? Int32, let id = userInfo["ayuPictureId"] as? Int32 else {
-            restore(nil)
-            return
-        }
-        let messageId = EngineMessage.Id(peerId: EnginePeer.Id(peerIdValue), namespace: namespace, id: id)
-        let _ = (TelegramEngine(account: account).data.get(TelegramEngine.EngineData.Item.Messages.Message(id: messageId))
+        let _ = (allowedPicture
         |> mapToSignal { message -> Signal<Data?, NoError> in
             guard let message else {
                 return .single(nil)
             }
             return AyuGramBackgroundNotifier.loadPicture(account: account, message: message, side: 500, timeout: 20.0)
+            |> mapToSignal { data -> Signal<Data?, NoError> in
+                guard let data else { return .single(nil) }
+                return allowedPicture
+                |> map { current -> Data? in
+                    guard let current, current.stableVersion == message.stableVersion else { return nil }
+                    return data
+                }
+            }
         }
+        |> timeout(23.0, queue: Queue.mainQueue(), alternate: .single(nil))
         |> take(1)
         |> deliverOnMainQueue).start(next: { picture in
             restore(picture)
@@ -904,10 +999,10 @@ final class AyuGramBackgroundNotifier {
         }), forKey: accountId)
     }
 
-    private func deliver(content: UNMutableNotificationContent, identifier: String, title: String, conversationId: String, avatar: Data?, picture: Data?) {
+    private func deliver(content: UNMutableNotificationContent, identifier: String, title: String, conversationId: String, avatar: Data?, picture: Data?, retry: @escaping () -> Signal<Bool, NoError>) {
         let plain = (content.copy() as? UNNotificationContent) ?? content
         var result: UNNotificationContent = content
-        let allowsCommunication = AyuGramSecurity.allowsCommunicationNotifications
+        let allowsCommunication = AyuGramBackgroundNotifier.isEnabled && AyuGramSecurity.allowsCommunicationNotifications
         var attachment: (data: Data, pathExtension: String)?
         if let picture {
             attachment = (picture, "jpg")
@@ -937,7 +1032,10 @@ final class AyuGramBackgroundNotifier {
         }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: result, trigger: nil), withCompletionHandler: { error in
             if error != nil {
-                UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: plain, trigger: nil), withCompletionHandler: nil)
+                let _ = (retry() |> deliverOnMainQueue).start(next: { allowed in
+                    guard allowed else { return }
+                    UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: plain, trigger: nil), withCompletionHandler: nil)
+                })
             }
         })
     }

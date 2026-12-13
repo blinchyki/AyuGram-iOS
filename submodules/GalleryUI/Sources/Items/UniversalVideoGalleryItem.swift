@@ -3806,22 +3806,32 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                                         let stringSaved = self.presentationData.strings.Story_TooltipSaved
                                         
                                         let saveFileReference: AnyMediaReference = qualityFile.abstract
-                                        let saveSignal = SaveToCameraRoll.saveToCameraRoll(context: self.context, userLocation: .peer(message.id.peerId), mediaReference: saveFileReference)
+                                        let saveSignal = SaveToCameraRoll.saveToCameraRollEvents(context: self.context, userLocation: .peer(message.id.peerId), mediaReference: saveFileReference)
                                         
                                         let disposable = (saveSignal
-                                        |> deliverOnMainQueue).start(next: { [weak saveScreen] progress in
+                                        |> deliverOnMainQueue).start(next: { [weak saveScreen, weak self] event in
                                             guard let saveScreen else {
                                                 return
                                             }
-                                            saveScreen.content = .progress(stringSaving, progress)
+                                            switch event {
+                                            case let .progress(value):
+                                                saveScreen.content = .progress(stringSaving, value)
+                                            case .saved:
+                                                saveScreen.content = .completion(stringSaved)
+                                                Queue.mainQueue().after(3.0, { [weak saveScreen] in
+                                                    saveScreen?.dismiss()
+                                                })
+                                            case .failed:
+                                                if let self {
+                                                    self.galleryController()?.present(UndoOverlayController(presentationData: self.presentationData, content: .info(title: nil, text: self.presentationData.strings.Login_UnknownError, timeout: nil, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .window(.root))
+                                                }
+                                            case .denied:
+                                                break
+                                            }
                                         }, completed: { [weak saveScreen] in
-                                            guard let saveScreen else {
-                                                return
+                                            if let saveScreen, case .progress = saveScreen.content {
+                                                saveScreen.dismiss()
                                             }
-                                            saveScreen.content = .completion(stringSaved)
-                                            Queue.mainQueue().after(3.0, { [weak saveScreen] in
-                                                saveScreen?.dismiss()
-                                            })
                                         })
                                         
                                         saveScreen.cancelled = {
@@ -3852,15 +3862,19 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                             
                             switch self.fetchStatus {
                             case .Local:
-                                let _ = (SaveToCameraRoll.saveToCameraRoll(context: self.context, userLocation: .peer(message.id.peerId), mediaReference: .message(message: MessageReference(message), media: file))
-                                |> deliverOnMainQueue).start(completed: { [weak self] in
+                                let _ = (SaveToCameraRoll.saveToCameraRollEvents(context: self.context, userLocation: .peer(message.id.peerId), mediaReference: .message(message: MessageReference(message), media: file))
+                                |> deliverOnMainQueue).start(next: { [weak self] event in
+                                    guard event == .saved || event == .failed else {
+                                        return
+                                    }
                                     guard let self else {
                                         return
                                     }
                                     guard let controller = self.galleryController() else {
                                         return
                                     }
-                                    controller.present(UndoOverlayController(presentationData: self.presentationData, content: .mediaSaved(text: self.presentationData.strings.Gallery_VideoSaved), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .window(.root))
+                                    let content: UndoOverlayContent = event == .saved ? .mediaSaved(text: self.presentationData.strings.Gallery_VideoSaved) : .info(title: nil, text: self.presentationData.strings.Login_UnknownError, timeout: nil, customUndoText: nil)
+                                    controller.present(UndoOverlayController(presentationData: self.presentationData, content: content, elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .window(.root))
                                 })
                             default:
                                 guard let controller = self.galleryController() else {
@@ -3909,15 +3923,19 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                     items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.Gallery_SaveImage, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Download"), color: theme.actionSheet.primaryTextColor) }, action: { [weak self] _, f in
                         f(.default)
                         
-                        let _ = (SaveToCameraRoll.saveToCameraRoll(context: context, userLocation: .peer(message.id.peerId), mediaReference: .message(message: MessageReference(message), media: image), video: videoReference)
-                        |> deliverOnMainQueue).start(completed: { [weak self] in
+                        let _ = (SaveToCameraRoll.saveToCameraRollEvents(context: context, userLocation: .peer(message.id.peerId), mediaReference: .message(message: MessageReference(message), media: image), video: videoReference)
+                        |> deliverOnMainQueue).start(next: { [weak self] event in
+                            guard event == .saved || event == .failed else {
+                                return
+                            }
                             guard let strongSelf = self else {
                                 return
                             }
                             guard let controller = strongSelf.galleryController() else {
                                 return
                             }
-                            controller.present(UndoOverlayController(presentationData: strongSelf.presentationData, content: .mediaSaved(text: strongSelf.presentationData.strings.Gallery_ImageSaved), elevatedLayout: true, animateInAsReplacement: false, action: { _ in return false }), in: .window(.root))
+                            let content: UndoOverlayContent = event == .saved ? .mediaSaved(text: strongSelf.presentationData.strings.Gallery_ImageSaved) : .info(title: nil, text: strongSelf.presentationData.strings.Login_UnknownError, timeout: nil, customUndoText: nil)
+                            controller.present(UndoOverlayController(presentationData: strongSelf.presentationData, content: content, elevatedLayout: true, animateInAsReplacement: false, action: { _ in return false }), in: .window(.root))
                         })
                     })))
                 }

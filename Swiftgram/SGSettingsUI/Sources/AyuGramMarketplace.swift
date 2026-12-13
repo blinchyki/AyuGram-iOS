@@ -2738,19 +2738,23 @@ func ayuGramMarketSubmitController(context: AccountContext, completed: @escaping
                 alert(i18n("Ayu.Market.Error.file_too_large", locale))
                 return
             }
-            updateState { draft in
-                draft.fileURL = url
-                draft.info = package.info
-                draft.scan = nil
-                draft.scanning = true
-                if draft.name.isEmpty {
-                    draft.name = package.info.name
-                }
-                if draft.description.isEmpty {
-                    draft.description = package.info.description
-                }
+            guard let data = try? Data(contentsOf: url), data.count <= 2 * 1024 * 1024 else {
+                alert(i18n("Ayu.Plugins.BadFile", locale))
+                return
             }
-            if let data = try? Data(contentsOf: url) {
+            ayuGramConfirmPluginScan(context: context, name: url.lastPathComponent, present: { presentImpl?($0) }) {
+                updateState { draft in
+                    draft.fileURL = url
+                    draft.info = package.info
+                    draft.scan = nil
+                    draft.scanning = true
+                    if draft.name.isEmpty {
+                        draft.name = package.info.name
+                    }
+                    if draft.description.isEmpty {
+                        draft.description = package.info.description
+                    }
+                }
                 AyuGramMarketClient.shared.scan(data: data, name: url.lastPathComponent, completion: { scan in
                     updateState { draft in
                         guard draft.fileURL == url else {

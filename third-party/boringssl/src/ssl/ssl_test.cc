@@ -5162,6 +5162,11 @@ TEST(SSLTest, SelectNextProto) {
             SSL_select_next_proto(&result, &result_len, nullptr, 0,
                                   (const uint8_t *)"\1x\2yy\3zzz", 9));
   EXPECT_EQ(Bytes("x"), Bytes(result, result_len));
+
+  EXPECT_EQ(OPENSSL_NPN_NO_OVERLAP,
+            SSL_select_next_proto(&result, &result_len, nullptr, 0, nullptr, 0));
+  EXPECT_EQ(nullptr, result);
+  EXPECT_EQ(0, result_len);
 }
 
 // The client should gracefully handle no suitable ciphers being enabled.

@@ -26,6 +26,7 @@ public struct AyuGramAppearanceSettings: Codable, Equatable {
     public var particleKind2: Int32? = nil
     public var particleAmount: Float? = nil
     public var particleSize: Float? = nil
+    public var particleDirection: Double? = nil
     public var particlesInChats: Bool? = nil
     public var seasonal: Bool? = nil
     public var drift: Bool? = nil
@@ -46,6 +47,7 @@ public struct AyuGramEffectsState: Equatable {
     public var drift: Bool
     public var fireworks: Bool
     public var newYear: Bool
+    public var particleDirection: Double? = nil
 }
 
 public extension AyuGramAppearanceSettings {
@@ -73,6 +75,14 @@ public extension AyuGramAppearanceSettings {
         }
     }
 
+    var resolvedParticleDirection: Double? {
+        guard let angle = self.particleDirection, angle.isFinite else { return nil }
+        let degrees = angle.truncatingRemainder(dividingBy: 360)
+        if degrees >= 0 { return degrees }
+        let wrapped = degrees + 360
+        return wrapped == 360 ? 0 : wrapped
+    }
+
     var effects: AyuGramEffectsState {
         let newYear = self.newYear == true || (self.newYearAuto == true && AyuGramAppearanceSettings.isNewYearSeason())
         var kind = min(AyuGramAppearanceSettings.particleKindCount - 1, max(0, self.particleKind ?? 1))
@@ -81,7 +91,7 @@ public extension AyuGramAppearanceSettings {
         }
         let amount = min(10.0, max(0.02, self.particleAmount ?? 0.5))
         let size = min(10.0, max(0.1, self.particleSize ?? 1.0))
-        return AyuGramEffectsState(particles: newYear || self.particles == true, kind: kind, secondKind: min(AyuGramAppearanceSettings.particleKindCount - 1, max(-1, self.particleKind2 ?? -1)), amount: amount, size: size, inChats: self.particlesInChats ?? true, drift: newYear || self.drift == true, fireworks: newYear || self.fireworks == true, newYear: newYear)
+        return AyuGramEffectsState(particles: newYear || self.particles == true, kind: kind, secondKind: min(AyuGramAppearanceSettings.particleKindCount - 1, max(-1, self.particleKind2 ?? -1)), amount: amount, size: size, inChats: self.particlesInChats ?? true, drift: newYear || self.drift == true, fireworks: newYear || self.fireworks == true, newYear: newYear, particleDirection: self.resolvedParticleDirection)
     }
 }
 
@@ -91,6 +101,7 @@ public final class AyuGramAppearance {
     private let lock = NSLock()
     private let defaults: UserDefaults
     private let customDirectory: URL?
+    private var cached: (data: Data?, settings: AyuGramAppearanceSettings)?
     init(defaults: UserDefaults = .standard, directory: URL? = nil) {
         self.defaults = defaults
         self.customDirectory = directory
@@ -102,7 +113,13 @@ public final class AyuGramAppearance {
         return read()
     }
     private func read() -> AyuGramAppearanceSettings {
-        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(AyuGramAppearanceSettings.self, from: $0) } ?? AyuGramAppearanceSettings()
+        let data = defaults.data(forKey: key)
+        if let cached, cached.data == data {
+            return cached.settings
+        }
+        let value = data.flatMap { try? JSONDecoder().decode(AyuGramAppearanceSettings.self, from: $0) } ?? AyuGramAppearanceSettings()
+        cached = (data, value)
+        return value
     }
     public func update(_ f: (inout AyuGramAppearanceSettings) -> Void) {
         lock.lock()
@@ -111,6 +128,7 @@ public final class AyuGramAppearance {
         value.dim = min(0.9, max(0.2, value.dim))
         value.blur = min(1, max(0, value.blur))
         value.rowOpacity = min(1, max(0.35, value.rowOpacity))
+        value.particleDirection = value.resolvedParticleDirection
         if var wallpaper = value.wallpaper {
             wallpaper.dim = min(0.9, max(0.2, wallpaper.dim))
             wallpaper.blur = min(1, max(0, wallpaper.blur))
@@ -154,13 +172,22 @@ public final class AyuGramAppearance {
     }
     public var mediaURL: URL? { mediaURL(for: .chatList) }
     public func mediaURL(for scope: AyuGramAppearanceScope) -> URL? {
-        guard let name = effectiveSettings(for: scope).fileName, name == URL(fileURLWithPath: name).lastPathComponent, !name.contains("..") else { return nil }
+        return mediaURL(fileName: effectiveSettings(for: scope).fileName)
+    }
+    private func mediaURL(fileName: String?) -> URL? {
+        guard let name = fileName, name == URL(fileURLWithPath: name).lastPathComponent, !name.contains("..") else { return nil }
         let url = directory.appendingPathComponent(name)
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
     public var effects: AyuGramEffectsState { settings.effects }
-    public var showsChatList: Bool { settings.chatList && mediaURL != nil }
-    public var showsConversations: Bool { settings.conversations && mediaURL(for: .conversation) != nil }
+    public var showsChatList: Bool {
+        let value = effectiveSettings(for: .chatList)
+        return value.chatList && mediaURL(fileName: value.fileName) != nil
+    }
+    public var showsConversations: Bool {
+        let value = effectiveSettings(for: .conversation)
+        return value.conversations && mediaURL(fileName: value.fileName) != nil
+    }
     public func importMedia(_ url: URL, isVideo: Bool, scope: AyuGramAppearanceScope = .chatList) throws {
         let values = try url.resourceValues(forKeys: [.fileSizeKey])
         guard let size = values.fileSize, size > 0, size <= 100 * 1024 * 1024 else {
@@ -195,6 +222,7 @@ public final class AyuGramAppearance {
                 settings.particleKind2 = previous.particleKind2
                 settings.particleAmount = previous.particleAmount
                 settings.particleSize = previous.particleSize
+                settings.particleDirection = previous.particleDirection
                 settings.particlesInChats = previous.particlesInChats
                 settings.seasonal = previous.seasonal
                 settings.drift = previous.drift

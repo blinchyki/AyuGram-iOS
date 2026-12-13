@@ -12,17 +12,31 @@ public struct AyuGramProfileLayoutPreset: Equatable {
         self.fallbackTitle = fallbackTitle
         self.layout = layout
     }
+
+    public func applying(to current: [String: AyuGramProfileLayoutItem]) -> [String: AyuGramProfileLayoutItem] {
+        return self.layout.filter { !$0.value.isIdentity }.merging(current.filter { AyuGramProfileDesigner.isSticker($0.key) }) { _, sticker in sticker }
+    }
 }
 
 public struct AyuGramProfileStickerPreview: Equatable {
     public let url: URL
     public let isVideo: Bool
-    public let aspect: Double
+    public let mime: String
+    public let width: Int
+    public let height: Int
 
-    public init(url: URL, isVideo: Bool, aspect: Double) {
+    public var aspect: Double {
+        return self.width > 0 && self.height > 0 ? Double(self.width) / Double(self.height) : 1.0
+    }
+
+    fileprivate init(source: URL, isVideo: Bool, mime: String, width: Int, height: Int) throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("ayu-draft-" + UUID().uuidString + (isVideo ? ".mp4" : ".jpg"))
+        try FileManager.default.moveItem(at: source, to: url)
         self.url = url
         self.isVideo = isVideo
-        self.aspect = aspect
+        self.mime = mime
+        self.width = width
+        self.height = height
     }
 }
 
@@ -91,12 +105,17 @@ public final class AyuGramProfileDesigner {
     ]
 
     public private(set) var activePeerId: Int64?
+    public private(set) var blurFromAvatar = false
+    private var originalBlurFromAvatar = false
+    private var originalBackground: AyuGramProfileBackground?
     public private(set) var draft: [String: AyuGramProfileLayoutItem] = [:]
     public private(set) var original: [String: AyuGramProfileLayoutItem] = [:]
     public private(set) var stickerPreviews: [String: AyuGramProfileStickerPreview] = [:]
     public private(set) var removedStickers: Set<String> = []
-    public private(set) var uploadedStickers: Set<String> = []
-    public private(set) var uploadingStickers: Set<String> = []
+    private var publishedSlots: Set<String> = []
+    public private(set) var sessionId = UUID()
+    public private(set) var saving = false
+    public private(set) var hasPublishedMedia = false
     public var selected: String? {
         didSet {
             if oldValue != self.selected {
@@ -116,74 +135,106 @@ public final class AyuGramProfileDesigner {
         return self.activePeerId == peerId
     }
 
-    public func begin(peerId: Int64, layout: [String: AyuGramProfileLayoutItem]) {
+    public func begin(peerId: Int64, layout: [String: AyuGramProfileLayoutItem], blurFromAvatar: Bool = false, background: AyuGramProfileBackground? = nil, stickerSlots: Set<String> = []) {
+        if let previous = self.activePeerId {
+            AyuGramProfileRelay.shared.setAvatarBlurPreview(rawId: previous, enabled: nil)
+        }
+        self.clearPreviews()
+        self.sessionId = UUID()
+        self.saving = false
+        self.hasPublishedMedia = false
+        self.publishedSlots = stickerSlots
         self.activePeerId = peerId
+        self.blurFromAvatar = blurFromAvatar
+        self.originalBlurFromAvatar = blurFromAvatar
+        self.originalBackground = background
         self.draft = layout
         self.original = layout
         self.selected = nil
-        self.stickerPreviews = [:]
         self.removedStickers = []
-        self.uploadedStickers = []
-        self.uploadingStickers = []
+        self.notify()
+    }
+
+    public func setBlurFromAvatar(_ enabled: Bool) {
+        guard !self.saving, let peerId = self.activePeerId, self.blurFromAvatar != enabled else {
+            return
+        }
+        self.blurFromAvatar = enabled
+        AyuGramProfileRelay.shared.setAvatarBlurPreview(rawId: peerId, enabled: enabled, background: self.originalBackground)
         self.notify()
     }
 
     public func end() {
+        if let peerId = self.activePeerId {
+            AyuGramProfileRelay.shared.setAvatarBlurPreview(rawId: peerId, enabled: nil)
+        }
+        self.clearPreviews()
+        self.sessionId = UUID()
+        self.saving = false
+        self.hasPublishedMedia = false
+        self.publishedSlots = []
         self.activePeerId = nil
+        self.originalBackground = nil
+        self.blurFromAvatar = false
+        self.originalBlurFromAvatar = false
         self.draft = [:]
         self.original = [:]
         self.selected = nil
-        self.stickerPreviews = [:]
         self.removedStickers = []
-        self.uploadedStickers = []
-        self.uploadingStickers = []
         self.notify()
     }
 
     public var hasChanges: Bool {
-        return self.draft != self.original || !self.removedStickers.isEmpty || !self.uploadedStickers.isEmpty || !self.uploadingStickers.isEmpty
-    }
-
-    public var isUploading: Bool {
-        return !self.uploadingStickers.isEmpty
+        return self.blurFromAvatar != self.originalBlurFromAvatar || self.draft != self.original || !self.removedStickers.isEmpty || !self.stickerPreviews.isEmpty || self.hasPublishedMedia
     }
 
     public static func isSticker(_ element: String) -> Bool {
         return AyuGramProfileLayoutItem.stickerSlots.contains(element)
     }
 
-    public func freeStickerSlot(occupied: Set<String>) -> String? {
-        let taken = occupied.subtracting(self.removedStickers).union(self.stickerPreviews.keys).union(self.uploadingStickers)
+    public static func resetStyle(_ style: AyuGramProfileStyle) -> AyuGramProfileStyle {
+        let stickers = (style.layout ?? [:]).filter { Self.isSticker($0.key) }
+        var result = AyuGramProfileStyle.standard
+        result.layout = stickers.isEmpty ? nil : stickers
+        return result
+    }
+
+    public func freeStickerSlot() -> String? {
+        let taken = self.publishedSlots.subtracting(self.removedStickers).union(self.stickerPreviews.keys)
         return AyuGramProfileLayoutItem.stickerSlots.first(where: { !taken.contains($0) })
     }
 
-    public func beginStickerUpload(slot: String, preview: AyuGramProfileStickerPreview) {
-        self.uploadingStickers.insert(slot)
+    private func clearPreviews() {
+        for preview in self.stickerPreviews.values {
+            try? FileManager.default.removeItem(at: preview.url)
+        }
+        self.stickerPreviews.removeAll()
+    }
+
+    public func stageSticker(slot: String, file: URL, isVideo: Bool, mime: String, width: Int, height: Int) -> Bool {
+        guard !self.saving, self.activePeerId != nil, Self.isSticker(slot), self.stickerPreviews[slot] == nil, !self.publishedSlots.contains(slot) || self.removedStickers.contains(slot),
+              let preview = try? AyuGramProfileStickerPreview(source: file, isVideo: isVideo, mime: mime, width: width, height: height) else {
+            return false
+        }
         self.removedStickers.remove(slot)
         self.stickerPreviews[slot] = preview
         let index = Double(AyuGramProfileLayoutItem.stickerSlots.firstIndex(of: slot) ?? 0)
         self.draft[slot] = AyuGramProfileLayoutItem(x: -0.2 + 0.08 * index, y: 0.55 + 0.06 * index, scale: 1.0, alpha: 1.0, hidden: false)
         self.selected = slot
         self.notify()
-    }
-
-    public func finishStickerUpload(slot: String, success: Bool) {
-        self.uploadingStickers.remove(slot)
-        if success {
-            self.uploadedStickers.insert(slot)
-        } else {
-            self.stickerPreviews.removeValue(forKey: slot)
-            self.draft.removeValue(forKey: slot)
-            if self.selected == slot {
-                self.selected = nil
-            }
-        }
-        self.notify()
+        return true
     }
 
     public func removeSticker(_ slot: String) {
-        self.stickerPreviews.removeValue(forKey: slot)
-        self.removedStickers.insert(slot)
+        guard !self.saving, Self.isSticker(slot) else {
+            return
+        }
+        if let preview = self.stickerPreviews.removeValue(forKey: slot) {
+            try? FileManager.default.removeItem(at: preview.url)
+        }
+        if self.publishedSlots.contains(slot) {
+            self.removedStickers.insert(slot)
+        }
         self.draft.removeValue(forKey: slot)
         if self.selected == slot {
             self.selected = nil
@@ -191,14 +242,77 @@ public final class AyuGramProfileDesigner {
         self.notify()
     }
 
+    public func save(accountId: Int64, baseStyle: AyuGramProfileStyle, progress: @escaping (Double) -> Void, completion: @escaping (Bool) -> Void) {
+        guard self.activePeerId == accountId, !self.saving else {
+            completion(false)
+            return
+        }
+        self.saving = true
+        let session = self.sessionId
+        var style = baseStyle
+        let layout = self.draft.filter { AyuGramProfileLayoutItem.elements.contains($0.key) && !$0.value.isIdentity && !self.removedStickers.contains($0.key) }
+        style.layout = layout.isEmpty ? nil : layout
+        style.usesAvatarBlur = self.blurFromAvatar
+        var patch = AyuGramProfilePatch(style: style.isStandard ? .clear : .set(style))
+        patch.removedStickers = self.removedStickers
+        let uploads = self.stickerPreviews.keys.sorted()
+        func finish(_ success: Bool) {
+            guard session == self.sessionId else { return }
+            self.saving = false
+            if success {
+                self.publishedSlots.subtract(self.removedStickers)
+                self.markSaved()
+            }
+            completion(success)
+        }
+        func upload(_ index: Int) {
+            guard session == self.sessionId else { return }
+            if index == uploads.count {
+                AyuGramProfileRelay.shared.updateOwn(accountId: accountId, patch: patch, completion: { result in
+                    if case let .success(own) = result, own.verified, patch.removedStickers.isDisjoint(with: own.entry.stickers.keys),
+                       AyuGramProfileLayoutItem.stickerSlots.allSatisfy({ layout[$0]?.cornerRadius == own.entry.style?.layout?[$0]?.cornerRadius }) {
+                        finish(true)
+                    } else {
+                        finish(false)
+                    }
+                })
+                return
+            }
+            let key = uploads[index]
+            guard let slot = AyuGramProfileMediaSlot(rawValue: key), slot.isSticker, let preview = self.stickerPreviews[key] else {
+                finish(false)
+                return
+            }
+            AyuGramProfileRelay.shared.uploadBackground(accountId: accountId, slot: slot, file: preview.url, mime: preview.mime, width: preview.width, height: preview.height, progress: { value in
+                if session == self.sessionId && self.saving {
+                    progress((Double(index) + value) / Double(uploads.count))
+                }
+            }, completion: { result in
+                guard session == self.sessionId else { return }
+                guard case let .success(own) = result, own.verified, own.entry.stickers[key] != nil else {
+                    finish(false)
+                    return
+                }
+                self.hasPublishedMedia = true
+                self.publishedSlots.insert(key)
+                self.stickerPreviews.removeValue(forKey: key)
+                try? FileManager.default.removeItem(at: preview.url)
+                self.notify()
+                upload(index + 1)
+            })
+        }
+        upload(0)
+    }
+
     public func item(_ element: String) -> AyuGramProfileLayoutItem {
         return self.draft[element] ?? .identity
     }
 
     public func update(_ element: String, _ transform: (inout AyuGramProfileLayoutItem) -> Void) {
+        guard !self.saving else { return }
         var item = self.item(element)
         transform(&item)
-        let normalized = AyuGramProfileLayoutItem(x: item.x, y: item.y, scale: item.scale, alpha: item.alpha, hidden: item.hidden)
+        let normalized = item.normalized(for: element)
         if normalized.isIdentity {
             self.draft.removeValue(forKey: element)
         } else {
@@ -208,7 +322,8 @@ public final class AyuGramProfileDesigner {
     }
 
     public func applyPreset(_ preset: AyuGramProfileLayoutPreset) {
-        self.draft = preset.layout.filter { !$0.value.isIdentity }
+        guard !self.saving else { return }
+        self.draft = preset.applying(to: self.draft)
         self.selected = nil
         self.notify()
     }
@@ -220,27 +335,34 @@ public final class AyuGramProfileDesigner {
         self.applyPreset(preset)
     }
 
-    public func markSaved() {
+    private func markSaved() {
         self.original = self.draft
+        self.originalBlurFromAvatar = self.blurFromAvatar
         self.removedStickers = []
-        self.uploadedStickers = []
+        self.hasPublishedMedia = false
         self.notify()
     }
 
     public func revert() {
+        guard !self.saving else { return }
+        self.clearPreviews()
         self.draft = self.original
+        self.setBlurFromAvatar(self.originalBlurFromAvatar)
         self.selected = nil
         self.removedStickers = []
         self.notify()
     }
 
     public func reset(_ element: String) {
+        guard !self.saving else { return }
         self.draft.removeValue(forKey: element)
         self.notify()
     }
 
     public func resetAll() {
+        guard !self.saving else { return }
         self.draft = self.draft.filter { AyuGramProfileDesigner.isSticker($0.key) }
+        self.setBlurFromAvatar(false)
         self.notify()
     }
 }

@@ -69,6 +69,7 @@ final class AyuGramBadgeView: UIView, UITextFieldDelegate {
 
     private var current: AyuGramCustomBadge
     private let changed: (AyuGramCustomBadge) -> Void
+    var openColorPicker: ((String, String, @escaping (String, String) -> Void) -> Void)?
 
     init(theme: PresentationTheme, locale: String, name: String, badge: AyuGramCustomBadge, changed: @escaping (AyuGramCustomBadge) -> Void) {
         self.theme = theme
@@ -154,6 +155,7 @@ final class AyuGramBadgeView: UIView, UITextFieldDelegate {
         self.customColorButton.clipsToBounds = true
         self.customColorButton.setImage(UIImage(systemName: "paintpalette.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 16.0, weight: .semibold)), for: .normal)
         self.customColorButton.tintColor = .white
+        self.customColorButton.accessibilityLabel = i18n("Ayu.BadgeColor", locale)
         self.customColorButton.addTarget(self, action: #selector(self.customColorPressed), for: .touchUpInside)
         self.scroll.addSubview(self.customColorButton)
 
@@ -236,18 +238,12 @@ final class AyuGramBadgeView: UIView, UITextFieldDelegate {
 
     @objc private func customColorPressed() {
         let badge = self.badge
-        ayuPresentGradientOverlay(from: self, theme: self.theme, locale: self.locale, title: i18n("Ayu.BadgeColor", self.locale), colors: [badge.top, badge.bottom], stops: [0.0, 1.0], angle: 90.0, commit: { [weak self] colors, stops, _ in
-            guard let self else {
-                return
-            }
-            let pairs = zip(stops, colors).sorted { $0.0 < $1.0 }
-            guard let first = pairs.first?.1, let last = pairs.last?.1 else {
-                return
-            }
+        self.emojiField.resignFirstResponder()
+        self.openColorPicker?(badge.top, badge.bottom, { [weak self] top, bottom in
+            guard let self, self.badge.top != top || self.badge.bottom != bottom else { return }
             self.change { badge in
-                badge.top = first.uppercased()
-                badge.bottom = last.uppercased()
-                badge.enabled = true
+                badge.top = top
+                badge.bottom = bottom
             }
         })
     }
@@ -375,6 +371,9 @@ private final class AyuGramSupporterView: UIView {
     private var pollTimer: Foundation.Timer?
     private var polling = false
     private var pendingBadge: AyuGramCustomBadge?
+    var openColorPicker: ((String, String, @escaping (String, String) -> Void) -> Void)? {
+        didSet { self.editor?.openColorPicker = self.openColorPicker }
+    }
 
     init(context: AccountContext, theme: PresentationTheme, locale: String) {
         self.context = context
@@ -446,6 +445,9 @@ private final class AyuGramSupporterView: UIView {
     deinit {
         self.saveTimer?.invalidate()
         self.pollTimer?.invalidate()
+        if let badge = self.pendingBadge {
+            AyuGramBadgeSync.shared.setSupporterBadge(accountId: self.accountId, badge: badge, completion: { _ in })
+        }
     }
 
     override func didMoveToWindow() {
@@ -541,6 +543,7 @@ private final class AyuGramSupporterView: UIView {
                 let editor = AyuGramBadgeView(theme: self.theme, locale: self.locale, name: self.name.isEmpty ? "AyuGram" : self.name, badge: badge, changed: { [weak self] updated in
                     self?.schedule(updated)
                 })
+                editor.openColorPicker = self.openColorPicker
                 self.editor = editor
                 self.addSubview(editor)
                 AyuGramClientBadges.shared.setSupporter(self.accountId, badge: badge)
@@ -658,6 +661,11 @@ public func ayuGramSupporterController(context: AccountContext) -> ViewControlle
     AyuGramBadgeSync.shared.start()
     let view = AyuGramSupporterView(context: context, theme: presentationData.theme, locale: locale)
     let controller = AyuGramHostController(context: context, title: i18n("Ayu.SupporterBadge", locale), content: view)
+    view.openColorPicker = { [weak controller] top, bottom, update in
+        guard let controller else { return }
+        let picker = AyuRingPaletteController.supporterGradient(presentationData: controller.presentationData, title: i18n("Ayu.BadgeColor", locale), top: top, bottom: bottom, update: update)
+        controller.present(picker, in: .window(.root))
+    }
     view.push = { [weak controller] next in
         (controller?.navigationController as? NavigationController)?.pushViewController(next)
     }

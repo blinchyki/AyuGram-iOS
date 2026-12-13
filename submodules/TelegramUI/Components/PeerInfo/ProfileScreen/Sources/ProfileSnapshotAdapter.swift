@@ -91,7 +91,7 @@ extension ProfileSnapshot {
             let colors = context.peerNameColors.getProfile(profileColor, dark: presentationData.theme.overallDarkAppearance)
             look = profileColorLook(main: ProfileRGB(colors.main), secondary: colors.secondary.flatMap { ProfileRGB($0) })
         }
-        if case .standard = look, ayuProfileCoverMedia(peerId: user.id) != nil {
+        if case .standard = look, ayuProfileHasCover(peerId: user.id) {
             look = .colorful(ProfileBackdropColors(center: ProfileRGB(r: 0.12, g: 0.12, b: 0.13), edge: ProfileRGB(r: 0.06, g: 0.06, b: 0.07), text: nil))
         }
 

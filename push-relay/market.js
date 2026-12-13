@@ -88,6 +88,7 @@ export class Market {
   constructor(state) {
     this.state = state;
     this.queue = Promise.resolve();
+    this.legacyMediaOwners = new Map();
   }
 
   serial(work) {
@@ -115,14 +116,14 @@ export class Market {
         for (let index = 0; index < chunks; index += 1) {
           await storage.put('bc:' + id + ':' + index, bytes.slice(index * CHUNK, (index + 1) * CHUNK).buffer);
         }
-        await storage.put({ ['bm:' + id]: { mime, size: bytes.length, chunks, time: Date.now() }, bytes: total + bytes.length });
+        await storage.put({ ['bm:' + id]: { mime, slug: request.headers.get('x-plugin-slug'), size: bytes.length, chunks, time: Date.now() }, bytes: total + bytes.length });
         return ok({ ok: true });
       });
     }
     if (url.pathname === '/blob-get') {
       const id = url.searchParams.get('id') || '';
       const meta = BID.test(id) ? await storage.get('bm:' + id) : null;
-      if (!meta) {
+      if (!meta || !await this.publishedBlob(id, meta, url.searchParams.get('download'))) {
         return fail('not_found', 404);
       }
       const keys = Array.from({ length: meta.chunks }, (_, index) => 'bc:' + id + ':' + index);
@@ -141,6 +142,9 @@ export class Market {
         out.set(view, at);
         at += view.length;
       }
+      if (at !== out.length) {
+        return fail('not_found', 404);
+      }
       return new Response(out, { headers: { 'content-type': meta.mime } });
     }
     const input = await request.json().catch(() => ({}));
@@ -148,6 +152,43 @@ export class Market {
       return this.read(url.pathname, input, Date.now());
     }
     return this.serial(() => this.write(url.pathname, input, Date.now()));
+  }
+
+  async publishedBlob(id, meta, download) {
+    const storage = this.state.storage;
+    if (download !== null) {
+      if (!SLUG.test(download) || meta.mime !== 'application/octet-stream' || (meta.slug && meta.slug !== download)) {
+        return false;
+      }
+      const plugin = await storage.get('p:' + download);
+      return plugin?.status === 'live' && plugin.current?.file?.bid === id;
+    }
+    if (!Object.hasOwn(MEDIA_EXT, meta.mime)) {
+      return false;
+    }
+    const includes = (plugin) => plugin?.media?.some((item) => item.bid === id && item.mime === meta.mime);
+    const owner = meta.slug ? 'p:' + meta.slug : this.legacyMediaOwners.get(id);
+    if (owner) {
+      const plugin = await storage.get(owner);
+      return plugin?.status === 'live' && Boolean(plugin.current) && includes(plugin);
+    }
+    let startAfter;
+    for (;;) {
+      const page = await storage.list({ prefix: 'p:', limit: 128, ...(startAfter ? { startAfter } : {}) });
+      for (const [key, plugin] of page) {
+        if (includes(plugin)) {
+          if (this.legacyMediaOwners.size >= 1024) {
+            this.legacyMediaOwners.delete(this.legacyMediaOwners.keys().next().value);
+          }
+          this.legacyMediaOwners.set(id, key);
+          return plugin.status === 'live' && Boolean(plugin.current);
+        }
+        startAfter = key;
+      }
+      if (page.size < 128) {
+        return false;
+      }
+    }
   }
 
   async dropBlobs(ids) {
@@ -658,9 +699,9 @@ async function later(ctx, work) {
   }
 }
 
-async function putBlob(stub, bytes, mime) {
+async function putBlob(stub, bytes, mime, slug) {
   const id = randomHex(8);
-  const response = await stub.fetch(INTERNAL + '/blob-put', { method: 'POST', headers: { 'x-id': id, 'x-mime': mime }, body: bytes });
+  const response = await stub.fetch(INTERNAL + '/blob-put', { method: 'POST', headers: { 'x-id': id, 'x-mime': mime, 'x-plugin-slug': slug }, body: bytes });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     throw Object.assign(new Error(data.error || 'store_failed'), { status: response.status });
@@ -671,6 +712,54 @@ async function putBlob(stub, bytes, mime) {
 async function dropBlobsDirect(stub, ids) {
   if (ids.length) {
     await call(stub, '/delete-blobs', { ids }).catch(() => null);
+  }
+}
+
+async function marketBody(request, multipart) {
+  const limit = multipart ? MARKET_LIMITS.body : MARKET_LIMITS.file;
+  const tooLarge = () => fail(multipart ? 'too_large' : 'file_too_large', 413, { max: limit });
+  const header = request.headers.get('content-length');
+  const declared = header === null ? null : Number(header);
+  if (header !== null && !/^\d+$/.test(header)) {
+    return { error: fail('bad_request', 400) };
+  }
+  if (declared !== null && declared > limit) {
+    return { error: tooLarge() };
+  }
+  if (!request.body) {
+    return { error: fail(multipart ? 'bad_request' : 'empty', 400) };
+  }
+  const reader = request.body.getReader();
+  let total = 0;
+  const stream = new ReadableStream({
+    async pull(controller) {
+      const { done, value } = await reader.read();
+      if (done) {
+        controller.close();
+        return;
+      }
+      total += value.byteLength;
+      if (total > limit || (declared !== null && total > declared)) {
+        controller.error(new RangeError('size'));
+        await reader.cancel().catch(() => null);
+        return;
+      }
+      controller.enqueue(value);
+    },
+    cancel() {
+      return reader.cancel();
+    },
+  });
+  try {
+    const response = new Response(stream, { headers: { 'content-type': request.headers.get('content-type') || 'application/octet-stream' } });
+    const data = multipart ? await response.formData() : new Uint8Array(await response.arrayBuffer());
+    if (declared !== null && total !== declared) {
+      return { error: fail('bad_request', 400) };
+    }
+    return { data };
+  } catch {
+    await reader.cancel().catch(() => null);
+    return { error: total > limit ? tooLarge() : fail('bad_request', 400) };
   }
 }
 
@@ -689,11 +778,9 @@ async function submit(request, env, url, ctx, stub, origin) {
   if (!who.verified) {
     return fail('unverified', 403);
   }
-  let form;
-  try {
-    form = await request.formData();
-  } catch {
-    return fail('bad_request', 400);
+  const { data: form, error } = await marketBody(request, true);
+  if (error) {
+    return error;
   }
   let meta = {};
   try {
@@ -727,6 +814,9 @@ async function submit(request, env, url, ctx, stub, origin) {
   }
   const mediaItems = [];
   for (const item of mediaFiles) {
+    if (item.size > MARKET_LIMITS.video) {
+      return fail('media_too_large', 413, { max: MARKET_LIMITS.video });
+    }
     const bytes = new Uint8Array(await item.arrayBuffer());
     const mime = sniffMedia(bytes);
     if (!mime || !MEDIA_EXT[mime]) {
@@ -763,11 +853,11 @@ async function submit(request, env, url, ctx, stub, origin) {
   const scan = scanPlugin(unpacked);
   const stored = [];
   try {
-    const fileBid = await putBlob(stub, fileBytes, 'application/octet-stream');
+    const fileBid = await putBlob(stub, fileBytes, 'application/octet-stream', info.id);
     stored.push(fileBid);
     const media = [];
     for (const item of mediaItems) {
-      const bid = await putBlob(stub, item.bytes, item.mime);
+      const bid = await putBlob(stub, item.bytes, item.mime, info.id);
       stored.push(bid);
       media.push({ bid, mime: item.mime, kind: item.kind, width: item.width, height: item.height, size: item.bytes.length });
     }
@@ -814,8 +904,8 @@ async function submit(request, env, url, ctx, stub, origin) {
   }
 }
 
-async function serveBlob(request, stub, id, ext, extraHeaders) {
-  const response = await stub.fetch(INTERNAL + '/blob-get?id=' + id);
+async function serveBlob(request, stub, id, ext, extraHeaders, download) {
+  const response = await stub.fetch(INTERNAL + '/blob-get?id=' + id + (download ? '&download=' + encodeURIComponent(download) : ''));
   if (!response.ok) {
     return fail('not_found', 404);
   }
@@ -824,7 +914,7 @@ async function serveBlob(request, stub, id, ext, extraHeaders) {
     return fail('not_found', 404);
   }
   const bytes = new Uint8Array(await response.arrayBuffer());
-  const base = { etag: '"' + id + '"', 'accept-ranges': 'bytes', 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'cross-origin-resource-policy': 'cross-origin', ...(extraHeaders || {}) };
+  const base = { etag: '"' + id + '"', 'accept-ranges': 'bytes', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'cross-origin-resource-policy': 'cross-origin', ...(extraHeaders || {}) };
   if (request.headers.get('if-none-match') === base.etag) {
     return new Response(null, { status: 304, headers: base });
   }
@@ -862,12 +952,12 @@ async function scanOnly(request) {
   if (!scanAllowed(ip)) {
     return fail('rate_limited', 429);
   }
-  if (Number(request.headers.get('content-length') || 0) > MARKET_LIMITS.file) {
-    return fail('file_too_large', 413, { max: MARKET_LIMITS.file });
+  const { data: bytes, error } = await marketBody(request, false);
+  if (error) {
+    return error;
   }
-  const bytes = new Uint8Array(await request.arrayBuffer());
-  if (!bytes.length || bytes.length > MARKET_LIMITS.file) {
-    return fail(bytes.length ? 'file_too_large' : 'empty', bytes.length ? 413 : 400);
+  if (!bytes.length) {
+    return fail('empty', 400);
   }
   const name = line(new URL(request.url).searchParams.get('name') || 'plugin.js', 80);
   const unpacked = await unpackPlugin(bytes, name);
@@ -1045,7 +1135,7 @@ export async function handleMarket(request, env, url, ctx) {
         return fail('not_found', 404);
       }
       const name = found.data.file.name.replace(/[^A-Za-z0-9._-]+/g, '_') || slug + '.' + found.data.file.ext;
-      return serveBlob(request, stub, found.data.file.bid, '', { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="' + name + '"', 'cache-control': 'no-store', 'x-plugin-version': found.data.version, 'x-plugin-sha256': found.data.file.sha256 });
+      return serveBlob(request, stub, found.data.file.bid, '', { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="' + name + '"', 'cache-control': 'no-store', 'x-plugin-version': found.data.version, 'x-plugin-sha256': found.data.file.sha256 }, slug);
     }
     if (method === 'DELETE') {
       const who = await marketIdentity(request, env);

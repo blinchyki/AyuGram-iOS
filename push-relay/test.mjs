@@ -649,12 +649,34 @@ async function testBadges() {
     assert.deepEqual([restored.granted, restored.badge.symbol], [true, 'crown.fill'], 'A reinstall verified through the bot gets the badge back');
     assert.equal((await (await post('/badges/status', { id: '500', secret })).json()).granted, false, 'and the old install no longer owns it');
     assert.equal((await post('/badges/set', { id: '500', secret: reinstall, badge: { symbol: 'crown.fill' } })).status, 200, 'The new install can change the badge');
+    const ownerProof = env.PROFILES;
     delete env.PROFILES;
     await hook({ message: { from: { id: 1272887902 }, chat: { id: 1272887902 }, text: '/unbadge 500' } });
     assert.deepEqual(await list(), [], 'The owner can take a badge back');
     await hook({ message: { from: { id: 1272887902 }, chat: { id: 1272887902 }, text: '/badge 501' } });
-    assert.equal((await post('/badges/set', { id: '501', secret, badge: {} })).status, 200, 'A badge granted by id is claimed by the first install');
-    assert.equal((await post('/badges/set', { id: '501', secret: thief, badge: {} })).status, 403, 'and locked to it afterwards');
+    const pendingRestore = await post('/badges/status', { id: '501', secret });
+    assert.match(pendingRestore.headers.get('cache-control'), /no-store/);
+    assert.deepEqual(await pendingRestore.json(), { granted: false, taken: true, code: '' }, 'An unbound grant offers Restore until its owner is verified');
+    assert.equal((await post('/badges/set', { id: '501', secret, badge: {} })).status, 403);
+    assert.equal((await (await post('/badges/request', { id: '501', secret })).json()).code, '', 'No duplicate invoice for an unbound grant');
+    env.PROFILES = ownerProof;
+    verifiedLocks.set('501', await lockOf(secret));
+    assert.equal((await (await post('/badges/status', { id: '501', secret })).json()).granted, true, 'The verified installation restores the grant');
+    assert.equal((await post('/badges/set', { id: '501', secret, badge: {} })).status, 200);
+    assert.equal((await post('/badges/set', { id: '501', secret: thief, badge: {} })).status, 403);
+    const bound = structuredClone(data.get('sup:501'));
+    await post('/badges/request', { id: '501', secret: thief });
+    await hook({ message: { from: { id: 1272887902 }, chat: { id: 1272887902 }, text: '/badge 501' } });
+    assert.deepEqual(data.get('sup:501'), bound, 'Repeating a manual grant preserves the existing binding and badge');
+    data.set('sup:502', { lock: '', time: 1, badge: bound.badge });
+    assert.equal((await (await post('/badges/status', { id: '502', secret })).json()).granted, false);
+    verifiedLocks.set('502', await lockOf(secret));
+    assert.deepEqual((await (await post('/badges/status', { id: '502', secret })).json()).badge, bound.badge, 'The ordinary Restore flow keeps legacy badge styling');
+    const pending = await (await post('/badges/request', { id: '503', secret })).json();
+    assert.ok(pending.code);
+    await hook({ message: { from: { id: 1272887902 }, chat: { id: 1272887902 }, text: '/badge 503' } });
+    assert.equal((await (await post('/badges/status', { id: '503', secret })).json()).granted, false, 'An outstanding request is not proof of ownership for a manual gift');
+    assert.equal(data.has('breq:' + pending.code), false);
     console.log('push relay: supporter badges are granted by the owner and locked to the paying install');
   } finally {
     globalThis.fetch = real;
@@ -760,6 +782,10 @@ async function testBadgePayments() {
     assert.equal((await (await post('/badges/status', { id: '600', secret })).json()).granted, true, 'The payer sees the badge');
     assert.equal((await post('/badges/set', { id: '600', secret, badge: { symbol: 'star.fill' } })).status, 200, 'and can edit it');
     assert.equal((await hook(signature)).status, 200, 'A repeated webhook is harmless');
+    const paid = structuredClone(data.get('sup:600'));
+    const repeatedGrant = await object.fetch(new Request('https://stats.ayugram.invalid/badge-grant-id/600', { method: 'POST' }));
+    assert.equal(repeatedGrant.status, 200);
+    assert.deepEqual(data.get('sup:600'), paid, 'Repeating a manual grant keeps the payment binding and styling intact');
 
     const tonSecret = 'd'.repeat(32);
     const ton = await (await post('/badges/request', { id: '601', secret: tonSecret, name: 'Ton' })).json();
@@ -826,6 +852,45 @@ async function testBadgePayments() {
   }
 }
 await testAbuseLimits();
+await testRelayPrivacy();
+async function testRelayPrivacy() {
+  const previousFetch = globalThis.fetch;
+  const previousLog = console.log;
+  const logs = [];
+  const internalDetail = 'upstream diagnostic fixture';
+  const request = (path, body, config) => worker.fetch(new Request('https://relay.example' + path, { method: 'POST', body }), config);
+  const chat = JSON.stringify({ ayugram_mode: 'copilot', messages: [{ role: 'user', content: 'Hello' }] });
+  const config = { GROQ_API_KEY: 'local-placeholder' };
+  try {
+    console.log = (...args) => logs.push(args.join(' '));
+    globalThis.fetch = async () => Response.json({ error: { message: internalDetail } }, { status: 401 });
+    const assistant = await request('/ai', chat, config);
+    assert.equal(assistant.status, 503);
+    assert.match(assistant.headers.get('cache-control'), /no-store/);
+    assert.deepEqual(await assistant.json(), { error: { message: 'The assistant is unavailable' } });
+    const bark = await worker.fetch(new Request('https://relay.example/test/KEY1234567'));
+    assert.equal(bark.status, 502);
+    assert.equal(bark.headers.get('referrer-policy'), 'no-referrer');
+    assert.match(bark.headers.get('cache-control'), /no-store/);
+    assert.equal((await bark.text()).trim(), 'Bark refused (401)');
+    const image = await request('/ai/image', JSON.stringify({ prompt: 'A flower', image: 'data:image/png;base64,AA==' }), { GEMINI_API_KEY: 'local-placeholder' });
+    assert.equal(image.status, 503);
+    assert.deepEqual(await image.json(), { error: { message: 'Image generation is unavailable' } });
+    globalThis.fetch = async () => { throw new Error(internalDetail); };
+    const voice = await request('/ai/transcribe', new Uint8Array([1]), config);
+    assert.equal(voice.status, 503);
+    assert.deepEqual(await voice.json(), { error: { message: 'Transcription is unavailable' } });
+    assert.ok(!logs.join(' ').includes(internalDetail));
+    globalThis.fetch = async () => Response.json({ choices: [{ message: { content: 'Hello!' } }] });
+    const success = await request('/ai', chat, config);
+    assert.equal(success.status, 200);
+    assert.equal((await success.json()).choices[0].message.content, 'Hello!');
+    assert.match(success.headers.get('cache-control'), /no-store/);
+  } finally {
+    globalThis.fetch = previousFetch;
+    console.log = previousLog;
+  }
+}
 async function testAbuseLimits() {
   const data = new Map();
   const storage = {
@@ -1123,6 +1188,24 @@ async function testProfiles() {
     assert.equal(telegram.filter((item) => item.method === 'editMessageText' && /Done/.test(item.json.text)).length, 1, 'Two taps on the same link verify once');
     assert.equal(await verifiedStatus('570'), true);
     assert.equal(await verifiedStatus('570', thief), false, 'and an unconfirmed second link changes nothing');
+    assert.match((await confirmLink(racer2.body.nonce, '570')).json.text, /expired/, 'A completed verification closes older sessions for the same account');
+    assert.equal(await verifiedStatus('570'), true, 'The confirmed owner stays active');
+    const pendingOwner = await startVerify('571');
+    assert.equal(globalStore.get('n:' + pendingOwner.body.nonce).ready, false, 'Session starts before the Telegram prompt');
+    assert.match((await confirmLink(pendingOwner.body.nonce, '571')).json.text, /expired/, 'Confirmation requires a private prompt first');
+    assert.equal(await verifiedStatus('571'), false);
+    await openLink(pendingOwner.body.nonce, '571');
+    assert.equal(globalStore.get('n:' + pendingOwner.body.nonce).ready, true, 'The private prompt activates confirmation');
+    const moderation = (action) => call('/profile/admin/571/' + action, { method: 'POST', headers: { authorization: 'Bearer admin-token' } });
+    assert.equal((await moderation('block')).status, 200);
+    assert.equal((await moderation('unblock')).status, 200);
+    assert.match((await confirmLink(pendingOwner.body.nonce, '571')).json.text, /expired/, 'A moderation change expires pending confirmation');
+    assert.equal(await verifiedStatus('571'), false);
+    assert.match((await verify('571')).json.text, /Done/, 'A fresh verification works after the block is lifted');
+    const legacySession = await startVerify('572');
+    delete globalStore.get('n:' + legacySession.body.nonce).generation;
+    assert.match((await openLink(legacySession.body.nonce, '572')).json.text, /expired/, 'Pre-upgrade links need a fresh verification');
+    assert.match((await verify('572')).json.text, /Done/, 'An old link does not prevent a new verification');
 
     for (let i = 0; i < 2100; i += 1) {
       globalStore.set('lim:old:' + i + ':' + (today - 1), 1);
@@ -1291,16 +1374,20 @@ async function testProfiles() {
     const thiefLock = await lockOf(thief);
     const second = 's'.repeat(32);
     await statsObject.fetch(new Request('https://stats.ayugram.invalid/badge-grant-id/600', { method: 'POST' }));
-    await call('/badges/set', { method: 'POST', body: JSON.stringify({ id: '600', secret, badge: {} }) });
+    assert.equal((await call('/badges/set', { method: 'POST', body: JSON.stringify({ id: '600', secret, badge: {} }) })).status, 403);
     assert.equal((await put('600', { bubbles: true }, thief)).status, 403, 'A supporter id cannot be claimed by another install');
     assert.equal((await put('600', { bubbles: true })).status, 403, 'The badge key alone is not ownership');
     await verify('600', second);
+    const verifiedBadge = await call('/badges/status', { method: 'POST', body: JSON.stringify({ id: '600', secret: second }) });
+    assert.equal((await verifiedBadge.json()).granted, true, 'A manual grant restores through the existing profile verification record');
     assert.equal((await put('600', { bubbles: true }, second)).status, 200, 'The verified owner always wins over the badge lock');
     assert.equal((await put('600', { bubbles: true })).status, 403);
 
     const globalData = objects.get('global').state.storage.data;
     globalData.set('p:700', { lock: thiefLock, nfts: [], usernames: ['squatter'], bubbles: true, background: null, updatedAt: 1, claimedAt: 1 });
     assert.deepEqual((await (await read('700')).json()).items, [], 'Unverified leftovers are never shown');
+    const legacyPrivate = await (await call('/profile/me', { headers: auth('700', thief) })).json();
+    assert.deepEqual([legacyPrivate.verified, legacyPrivate.claimed, legacyPrivate.usernames], [false, false, []], 'Private data also requires a current verified owner');
     assert.equal((await put('700', { usernames: ['squatter_two'] }, thief)).status, 403, 'and the squatter cannot touch them');
     await verify('700');
     assert.equal(globalData.get('p:700'), undefined, 'Verifying wipes a squatter');
@@ -1632,6 +1719,29 @@ async function testProfiles() {
     const sticker = await (await call('/profile/background?slot=s3', { method: 'PUT', headers: { ...auth('1201'), 'content-type': 'image/png', 'content-length': String(png(50, 50).length) }, body: png(50, 50) })).json();
     assert.ok(sticker.stickers.s3 && sticker.stickers.s3.url.endsWith('.png'), 'Free media goes to its own slot');
     assert.ok((await (await read('1201')).json()).items[0].stickers.s3, 'Everyone sees the free media');
+    for (const slot of ['s0', 's5']) {
+      const bytes = png(32, 48);
+      const uploaded = await call('/profile/background?slot=' + slot, { method: 'PUT', headers: { ...auth('1201'), 'content-type': 'image/png', 'content-length': String(bytes.length) }, body: bytes });
+      assert.equal(uploaded.status, 200);
+    }
+    const roundedStickers = await (await put('1201', { style: { layout: {
+      s0: { cornerRadius: 0 }, s3: { x: 0.003, y: -0.004, s: 1.003, a: 0.997, cornerRadius: 72 }, s5: { cornerRadius: 16 }
+    } } })).json();
+    assert.deepEqual(roundedStickers.style.layout, {
+      s0: { x: 0, y: 0, s: 1, a: 1, h: false, cornerRadius: 0 },
+      s3: { x: 0.003, y: -0.004, s: 1.003, a: 0.997, h: false, cornerRadius: 64 }
+    }, 'Sticker corner radius and fine movement survive save; the default is omitted');
+    assert.deepEqual((await (await read('1201')).json()).items[0].style.layout, roundedStickers.style.layout, 'Viewers receive the same radius and layout');
+    for (const layout of [{ s3: { cornerRadius: '24' } }, { avatar: { cornerRadius: 12 } }]) {
+      assert.equal((await put('1201', { style: { layout } })).status, 400, 'Only media stickers accept a numeric corner radius');
+    }
+    const newLayout = { layout: { s3: { x: 0.2, y: 0.4, s: 1.4, a: 0.35, h: true } } };
+    assert.equal((await put('1201', { style: { unknown: 1 }, stickers: { s0: null, s5: null } })).status, 400);
+    assert.deepEqual(Object.keys((await meOf('1201')).stickers).sort(), ['s0', 's3', 's5'], 'An invalid layout never removes published stickers');
+    const savedLayout = await (await put('1201', { style: newLayout, stickers: { s0: null, s5: null } })).json();
+    assert.deepEqual(savedLayout.style.layout, newLayout.layout);
+    assert.deepEqual(Object.keys(savedLayout.stickers), ['s3'], 'One profile save removes only the selected slots');
+    assert.equal(savedLayout.stickers.s3.url, sticker.stickers.s3.url, 'An untouched hidden sticker keeps its media');
     const unstuck = await (await call('/profile/background?slot=s3', { method: 'DELETE', headers: auth('1201') })).json();
     assert.equal(unstuck.stickers.s3, undefined, 'and it can be removed alone');
     const bio = await (await put('1201', { bio: '  Long ' + 'x'.repeat(590) + '  ' })).json();
@@ -1646,6 +1756,23 @@ async function testProfiles() {
     assert.equal(mainToo.listBackground.url, listSlot.listBackground.url, 'Uploading the main background keeps the list one');
     const publicStyled = (await (await read('1201')).json()).items[0];
     assert.deepEqual([publicStyled.style.list, Boolean(publicStyled.listBackground)], ['media', true], 'Everyone sees the style and the list background');
+    assert.equal(Object.hasOwn(publicStyled.style, 'blurFromAvatar'), false, 'Older styles leave avatar blur off');
+    for (const invalid of [null, 'true', 1, {}]) {
+      const refused = await put('1201', { style: { blurFromAvatar: invalid } });
+      assert.equal(refused.status, 400, 'Avatar blur requires a Boolean');
+    }
+    const blurredOwner = await (await put('1201', { style: { ...styled.style, blurFromAvatar: true } })).json();
+    assert.equal(blurredOwner.style.blurFromAvatar, true, 'The owner can enable avatar blur');
+    assert.equal(blurredOwner.background.url, mainToo.background.url, 'The existing cover stays stored for the owner');
+    const blurredPublic = (await (await read('1201')).json()).items[0];
+    assert.equal(blurredPublic.style.blurFromAvatar, true, 'Viewers receive the avatar blur setting');
+    assert.equal(blurredPublic.background, null, 'Even older viewers cannot display a suppressed cover');
+    assert.equal(blurredPublic.listBackground.url, listSlot.listBackground.url, 'The background under the plates is unchanged');
+    assert.equal(blurredPublic.style.list, 'media', 'The list appearance is unchanged');
+    const restoredOwner = await (await put('1201', { style: { ...styled.style, blurFromAvatar: false } })).json();
+    assert.equal(Object.hasOwn(restoredOwner.style, 'blurFromAvatar'), false, 'Off is omitted for backwards compatibility');
+    const restoredPublic = (await (await read('1201')).json()).items[0];
+    assert.equal(restoredPublic.background.url, mainToo.background.url, 'Disabling blur restores the same cover without uploading it again');
     const unlisted = await (await call('/profile/background?slot=list', { method: 'DELETE', headers: auth('1201') })).json();
     assert.deepEqual([unlisted.listBackground, Boolean(unlisted.background)], [null, true], 'Removing the list background keeps the main one');
     const painted = await (await put('1201', { style: { list: 'gradient', top: { c: ['FF0000', '00ff00', '0000FF'], s: [0, 0.5, 2], a: -90, o: 0.8 }, bottom: { c: ['111111', '222222'], s: [0, 1], a: 180, o: 3 } } })).json();
@@ -1785,6 +1912,11 @@ async function testMarket() {
     assert.ok(telegram.some((item) => item.method === 'sendDocument'), 'and the plugin file itself');
     assert.ok(telegram.some((item) => item.method === 'sendPhoto'), 'and the demo');
     assert.deepEqual((await (await call('/api/plugins')).json()).items, [], 'Nothing is public before approval');
+    const waitingDemo = marketObject.state.storage.data.get('s:' + first.body.submission.sid).media[0];
+    const metadataKey = 'bm:' + waitingDemo.bid;
+    const waitingMeta = marketObject.state.storage.data.get(metadataKey);
+    assert.equal(waitingMeta.slug, 'echo-tools');
+    assert.equal((await call('/m/' + waitingDemo.bid + '.png')).status, 404, 'Demo visibility follows moderation');
 
     await press('MA:' + first.body.submission.sid);
     assert.ok(telegram.some((item) => item.method === 'sendMessage' && item.json.chat_id === '3001' && item.json.text.includes('опубликован')), 'The author is told');
@@ -1793,7 +1925,15 @@ async function testMarket() {
     assert.equal(list[0].version, '1.0');
     assert.equal(list[0].author.username, 'dev_user');
     assert.equal(list[0].media[0].url.startsWith('https://marketplace.mapixdev.com/m/'), true);
-    assert.equal((await call(new URL(list[0].media[0].url).pathname)).status, 200, 'Demo media is served');
+    const demoPath = new URL(list[0].media[0].url).pathname;
+    const demo = await call(demoPath);
+    assert.equal(demo.status, 200, 'Demo media is served');
+    assert.equal(demo.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(new Uint8Array(await demo.arrayBuffer()), png);
+    assert.equal((await call(demoPath, { headers: { range: 'bytes=0-3' } })).status, 206);
+    marketObject.state.storage.data.set(metadataKey, { ...waitingMeta, slug: undefined });
+    assert.equal((await call(demoPath)).status, 200, 'Approved demos stored before slug metadata still work');
+    marketObject.state.storage.data.set(metadataKey, waitingMeta);
     const relayList = (await (await call('/market/api/plugins', {}, 'relay.mapixdev.com')).json()).items;
     assert.equal(relayList[0].downloadUrl, 'https://relay.mapixdev.com/market/api/plugins/echo-tools/download', 'The relay host serves the same marketplace under /market');
     const deepResponse = await call('/go/set/ghost/on?x=1');
@@ -1854,6 +1994,16 @@ async function testMarket() {
 
     const scanned = await (await call('/api/scan?name=x.js', { method: 'POST', body: enc.encode(stealer) })).json();
     assert.equal(scanned.scan.verdict, 'danger', 'Any plugin can be scanned before installing');
+    const stream = (parts) => new ReadableStream({ start(controller) {
+      for (const part of parts) controller.enqueue(part);
+      controller.close();
+    } });
+    const streamedScan = await call('/api/scan?name=echo.js', { method: 'POST', duplex: 'half', body: stream([enc.encode(benign.slice(0, 60)), enc.encode(benign.slice(60))]) });
+    assert.equal((await streamedScan.json()).scan.verdict, 'clean');
+    const limit = (await (await call('/api/limits')).json()).limits.file;
+    const largeScan = await call('/api/scan?name=large.txt', { method: 'POST', duplex: 'half', body: stream([new Uint8Array(limit).fill(32), enc.encode(' ')]) });
+    assert.equal(largeScan.status, 413);
+    assert.equal((await largeScan.json()).error, 'file_too_large');
 
     telegram.length = 0;
     await hook({ update_id: 4, message: { message_id: 60, from: { id: 1272887902 }, chat: { id: 1272887902 }, text: '/market' } });
@@ -1861,8 +2011,15 @@ async function testMarket() {
 
     await press('MH:echo-tools');
     assert.deepEqual((await (await call('/api/plugins')).json()).items, [], 'Hidden plugins leave the list');
+    assert.equal((await call(demoPath)).status, 404, 'Hidden demos are no longer available');
+    assert.equal((await call(demoPath, { method: 'HEAD' })).status, 404);
+    assert.equal((await call('/api/plugins/echo-tools/download')).status, 404);
+    marketObject.state.storage.data.set(metadataKey, { ...waitingMeta, slug: undefined });
+    assert.equal((await call(demoPath)).status, 404, 'Legacy demos also stop being public');
+    marketObject.state.storage.data.set(metadataKey, waitingMeta);
     await press('MS:echo-tools');
     assert.equal((await (await call('/api/plugins')).json()).items.length, 1);
+    assert.equal((await call(demoPath)).status, 200, 'Restoring a plugin restores its demo');
     await press('MX:echo-tools');
     assert.equal((await call('/api/plugins/echo-tools')).status, 404);
     await marketObject.fetch(new Request('https://market.ayugram.invalid/sweep', { method: 'POST', body: JSON.stringify({}) }));

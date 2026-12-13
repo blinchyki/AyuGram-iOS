@@ -49,7 +49,7 @@ async function body(request) {
 }
 
 function json(value, status) {
-  return new Response(JSON.stringify(value), { status: status || 200, headers: { 'content-type': 'application/json; charset=utf-8' } });
+  return new Response(JSON.stringify(value), { status: status || 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'private, no-store' } });
 }
 
 async function notifyOwner(env, text, markup) {
@@ -649,7 +649,7 @@ export async function handleBadges(request, env, url, ctx) {
   if (url.pathname === '/badges/request') {
     const current = await call('/badge-status', { id, lock });
     const known = current.ok ? await current.json().catch(() => ({})) : {};
-    if (known.granted || (known.taken && (await verifiedOwner(env, id, lock)))) {
+    if (known.granted || known.needsVerification || (known.taken && (await verifiedOwner(env, id, lock)))) {
       return status();
     }
     const name = typeof input.name === 'string' ? input.name.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 64) : '';
@@ -725,8 +725,9 @@ export async function badgeStorage(storage, request, url, now) {
     }
     const existing = await storage.get('sup:' + id);
     const pendingCode = await storage.get('bpend:' + id);
-    const pending = pendingCode ? await storage.get('breq:' + pendingCode) : null;
-    await storage.put('sup:' + id, { lock: pending ? pending.lock : (existing ? existing.lock : ''), time: now, badge: existing ? existing.badge : cleanBadge(null) });
+    if (!existing) {
+      await storage.put('sup:' + id, { lock: '', time: now, badge: cleanBadge(null) });
+    }
     if (pendingCode) {
       await storage.delete('breq:' + pendingCode);
       await storage.delete('bpend:' + id);
@@ -762,8 +763,11 @@ export async function badgeStorage(storage, request, url, now) {
   }
   const input = await request.json();
   const supporter = await storage.get('sup:' + input.id);
+  if (supporter && !supporter.lock && (url.pathname === '/badge-status' || url.pathname === '/badge-request')) {
+    return Response.json({ granted: false, taken: true, needsVerification: true, code: '' });
+  }
   if (url.pathname === '/badge-status') {
-    if (supporter && (supporter.lock === input.lock || !supporter.lock)) {
+    if (supporter && supporter.lock === input.lock) {
       return Response.json({ granted: true, badge: supporter.badge });
     }
     const code = await storage.get('bpend:' + input.id);
@@ -772,7 +776,7 @@ export async function badgeStorage(storage, request, url, now) {
     return Response.json({ granted: false, code: mine ? code : '', pending: mine ? { time: pending.time, checked: pending.checked || 0, invoice: pending.invoice || null, rocket: pending.rocket || null, ton: pending.ton || null } : null, taken: Boolean(supporter) });
   }
   if (url.pathname === '/badge-request') {
-    if (supporter && (supporter.lock === input.lock || !supporter.lock)) {
+    if (supporter && supporter.lock === input.lock) {
       return Response.json({ granted: true, code: '' });
     }
     const existingCode = await storage.get('bpend:' + input.id);
@@ -813,7 +817,7 @@ export async function badgeStorage(storage, request, url, now) {
     if (!supporter) {
       return Response.json({ error: 'not granted' }, { status: 403 });
     }
-    if (supporter.lock && supporter.lock !== input.lock) {
+    if (!supporter.lock || supporter.lock !== input.lock) {
       return Response.json({ error: 'locked' }, { status: 403 });
     }
     await storage.put('sup:' + input.id, { lock: input.lock, time: supporter.time, badge: cleanBadge(input.badge) });

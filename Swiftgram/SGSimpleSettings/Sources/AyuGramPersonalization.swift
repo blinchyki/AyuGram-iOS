@@ -94,21 +94,32 @@ public final class AyuGramPersonalization {
         return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("AyuFonts", isDirectory: true)
     }
 
-    public var appBadgeImageURL: URL? {
-        let file = self.settings.appBadgeImageFile
-        guard !file.isEmpty, let directory = AyuGramPersonalization.fontsDirectory else {
+    static func isValidAsset(_ file: String, badge: Bool) -> Bool {
+        guard file.utf8.count <= 255, !file.contains("/"), !file.contains("\\"),
+              file.rangeOfCharacter(from: .controlCharacters) == nil else {
+            return false
+        }
+        let ext = (file as NSString).pathExtension.lowercased()
+        return badge ? (file.hasPrefix("appbadge-") && ext == "png")
+            : (file.hasPrefix("custom-") && ["ttf", "ttc", "otf", "otc", "dfont", "woff", "woff2"].contains(ext))
+    }
+
+    private static func assetURL(_ file: String, badge: Bool) -> URL? {
+        guard isValidAsset(file, badge: badge), let directory = fontsDirectory,
+              (try? directory.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == false else {
             return nil
         }
         let url = directory.appendingPathComponent(file)
-        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+        guard let metadata = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              metadata.isRegularFile == true, metadata.isSymbolicLink == false else { return nil }
+        return url
+    }
+
+    public var appBadgeImageURL: URL? {
+        return Self.assetURL(self.settings.appBadgeImageFile, badge: true)
     }
 
     public var customFontURL: URL? {
-        let file = self.settings.customFontFile
-        guard !file.isEmpty, let directory = AyuGramPersonalization.fontsDirectory else {
-            return nil
-        }
-        let url = directory.appendingPathComponent(file)
-        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+        return Self.assetURL(self.settings.customFontFile, badge: false)
     }
 }

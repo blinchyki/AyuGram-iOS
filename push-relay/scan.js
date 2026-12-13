@@ -149,7 +149,7 @@ export function compareVersions(a, b) {
   return 0;
 }
 
-async function inflateRaw(bytes) {
+async function inflateRaw(bytes, limit) {
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
   const reader = stream.getReader();
   const parts = [];
@@ -160,7 +160,7 @@ async function inflateRaw(bytes) {
       break;
     }
     total += value.byteLength;
-    if (total > MAX_UNPACKED) {
+    if (total > limit) {
       await reader.cancel().catch(() => null);
       throw new Error('too_large');
     }
@@ -218,8 +218,7 @@ export async function readZip(bytes) {
     if (name.includes('..') || name.startsWith('/') || name.includes('\\') || name.includes('\0')) {
       throw new Error('bad_path');
     }
-    total += size;
-    if (total > MAX_UNPACKED) {
+    if (size > MAX_UNPACKED - total) {
       throw new Error('too_large');
     }
     if (local + 30 > bytes.length || view.getUint32(local, true) !== 0x04034b50) {
@@ -234,10 +233,14 @@ export async function readZip(bytes) {
     if (method === 0) {
       content = data;
     } else if (method === 8) {
-      content = await inflateRaw(data);
+      content = await inflateRaw(data, size);
     } else {
       throw new Error('bad_zip');
     }
+    if (content.byteLength !== size) {
+      throw new Error('bad_zip');
+    }
+    total += content.byteLength;
     entries.push({ name, bytes: content });
   }
   return entries;

@@ -343,7 +343,7 @@
 "Ayu.Guard.CheckLinksInfo" = "Warns before opening a known exploit or phishing site. Only a short hash of the domain is sent.";
 "Ayu.Guard.Script" = "No JavaScript on vulnerable iOS";
 "Ayu.Guard.ScriptVulnerable" = "iOS %@ has known WebKit exploits (DarkSword). Sites in the in-app browser open without JavaScript until you allow it, mini apps ask first.";
-"Ayu.Guard.ScriptSafe" = "iOS %@ is not affected by the known WebKit exploits, nothing is blocked.";
+"Ayu.Guard.ScriptSafe" = "This setting does not apply to iOS %@. Keep iOS up to date for WebKit security fixes.";
 "Ayu.Guard.Session" = "Watch for a stolen session";
 "Ayu.Guard.SessionInfo" = "Alerts you if Telegram sees this session used from another country, which happens when the session key is stolen.";
 "Ayu.Guard.MiniAppTitle" = "Open the mini app?";

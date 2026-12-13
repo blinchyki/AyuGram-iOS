@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 import AVFoundation
 import CoreGraphics
 
@@ -276,6 +277,10 @@ public struct AyuGramProfileLayoutItem: Codable, Equatable {
     public var scale: Double
     public var alpha: Double
     public var hidden: Bool
+    public var cornerRadius: Double?
+
+    public static let defaultCornerRadius = 16.0
+    public static let maxCornerRadius = 64.0
 
     public static let identity = AyuGramProfileLayoutItem(x: 0.0, y: 0.0, scale: 1.0, alpha: 1.0, hidden: false)
 
@@ -283,34 +288,53 @@ public struct AyuGramProfileLayoutItem: Codable, Equatable {
     public static let cardElements: [String] = ["nowplaying", "channel", "info", "sections"]
     public static let elements: [String] = ["avatar", "title", "status", "server", "balance", "music", "bubbles", "buttons"] + AyuGramProfileLayoutItem.cardElements + AyuGramProfileLayoutItem.stickerSlots
 
-    public init(x: Double, y: Double, scale: Double, alpha: Double, hidden: Bool) {
+    public init(x: Double, y: Double, scale: Double, alpha: Double, hidden: Bool, cornerRadius: Double? = nil) {
         self.x = AyuGramProfileStyle.clamp(x, -0.6, 0.6, 0.0)
         self.y = AyuGramProfileStyle.clamp(y, -1.5, 2.5, 0.0)
         self.scale = AyuGramProfileStyle.clamp(scale, 0.3, 2.5, 1.0)
         self.alpha = AyuGramProfileStyle.clamp(alpha, 0.0, 1.0, 1.0)
         self.hidden = hidden
+        if let cornerRadius, cornerRadius.isFinite {
+            let value = (max(0.0, min(Self.maxCornerRadius, cornerRadius)) * 100.0).rounded() / 100.0
+            self.cornerRadius = value == Self.defaultCornerRadius ? nil : value
+        }
+    }
+
+    func normalized(for element: String) -> Self {
+        return Self(x: self.x, y: self.y, scale: self.scale, alpha: self.alpha, hidden: self.hidden, cornerRadius: Self.stickerSlots.contains(element) ? self.cornerRadius : nil)
     }
 
     public var isIdentity: Bool {
         return self == AyuGramProfileLayoutItem.identity
     }
 
-    static func from(json: Any?) -> AyuGramProfileLayoutItem? {
+    static func from(json: Any?, for element: String) -> AyuGramProfileLayoutItem? {
         guard let json = json as? [String: Any] else {
             return nil
+        }
+        let radius: Double?
+        if Self.stickerSlots.contains(element), let number = json["cornerRadius"] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() {
+            radius = number.doubleValue
+        } else {
+            radius = nil
         }
         let item = AyuGramProfileLayoutItem(
             x: (json["x"] as? NSNumber)?.doubleValue ?? 0.0,
             y: (json["y"] as? NSNumber)?.doubleValue ?? 0.0,
             scale: (json["s"] as? NSNumber)?.doubleValue ?? 1.0,
             alpha: (json["a"] as? NSNumber)?.doubleValue ?? 1.0,
-            hidden: (json["h"] as? Bool) ?? false
+            hidden: (json["h"] as? Bool) ?? false,
+            cornerRadius: radius
         )
         return item.isIdentity ? nil : item
     }
 
     var jsonObject: [String: Any] {
-        return ["x": self.x, "y": self.y, "s": self.scale, "a": self.alpha, "h": self.hidden]
+        var result: [String: Any] = ["x": self.x, "y": self.y, "s": self.scale, "a": self.alpha, "h": self.hidden]
+        if let cornerRadius = self.cornerRadius {
+            result["cornerRadius"] = cornerRadius
+        }
+        return result
     }
 }
 
@@ -322,6 +346,7 @@ public struct AyuGramProfileStyle: Codable, Equatable {
     public var avatar: Double
     public var title: Double
     public var blur: Double
+    private var blurFromAvatar: Bool?
     public var layout: [String: AyuGramProfileLayoutItem]?
     public var top: AyuGramProfileGradient?
     public var bottom: AyuGramProfileGradient?
@@ -340,6 +365,18 @@ public struct AyuGramProfileStyle: Codable, Equatable {
         self.blur = AyuGramProfileStyle.clamp(blur, 0.0, 1.0, 0.0)
         let cleaned = (layout ?? [:]).filter { AyuGramProfileLayoutItem.elements.contains($0.key) && !$0.value.isIdentity }
         self.layout = cleaned.isEmpty ? nil : cleaned
+    }
+
+    public var usesAvatarBlur: Bool {
+        get { self.blurFromAvatar == true }
+        set { self.blurFromAvatar = newValue ? true : nil }
+    }
+
+    public var effectiveListMode: AyuGramProfileListMode {
+        if self.usesAvatarBlur && (self.list == .extend || self.list == .ambient) {
+            return .none
+        }
+        return self.list
     }
 
     public func layoutItem(_ element: String) -> AyuGramProfileLayoutItem {
@@ -373,7 +410,7 @@ public struct AyuGramProfileStyle: Codable, Equatable {
             return nil
         }
         let list = (json["list"] as? String).flatMap(AyuGramProfileListMode.init(rawValue:)) ?? .none
-        let style = AyuGramProfileStyle(
+        var style = AyuGramProfileStyle(
             accent: AyuGramProfileStyle.color(json["accent"]),
             plate: AyuGramProfileStyle.color(json["plate"]),
             opacity: (json["opacity"] as? NSNumber)?.doubleValue ?? 0.55,
@@ -384,7 +421,7 @@ public struct AyuGramProfileStyle: Codable, Equatable {
             layout: (json["layout"] as? [String: Any]).map { raw -> [String: AyuGramProfileLayoutItem] in
                 var result: [String: AyuGramProfileLayoutItem] = [:]
                 for (key, value) in raw {
-                    if let item = AyuGramProfileLayoutItem.from(json: value) {
+                    if let item = AyuGramProfileLayoutItem.from(json: value, for: key) {
                         result[key] = item
                     }
                 }
@@ -393,11 +430,12 @@ public struct AyuGramProfileStyle: Codable, Equatable {
             top: AyuGramProfileGradient.from(json: json["top"]),
             bottom: AyuGramProfileGradient.from(json: json["bottom"])
         )
+        style.usesAvatarBlur = (json["blurFromAvatar"] as? Bool) == true
         return style.isStandard ? nil : style
     }
 
     var jsonObject: [String: Any] {
-        return [
+        var result: [String: Any] = [
             "accent": self.accent.map { AyuGramProfileStyle.hex($0) as Any } ?? NSNull(),
             "plate": self.plate.map { AyuGramProfileStyle.hex($0) as Any } ?? NSNull(),
             "opacity": self.opacity,
@@ -408,13 +446,20 @@ public struct AyuGramProfileStyle: Codable, Equatable {
             "layout": self.layout.map { layout -> Any in
                 var result: [String: Any] = [:]
                 for (key, value) in layout {
-                    result[key] = value.jsonObject
+                    let item = value.normalized(for: key)
+                    if !item.isIdentity {
+                        result[key] = item.jsonObject
+                    }
                 }
                 return result
             } ?? NSNull(),
             "top": self.top.map { $0.jsonObject as Any } ?? NSNull(),
             "bottom": self.bottom.map { $0.jsonObject as Any } ?? NSNull()
         ]
+        if self.usesAvatarBlur {
+            result["blurFromAvatar"] = true
+        }
+        return result
     }
 }
 
@@ -784,6 +829,7 @@ public struct AyuGramProfilePatch: Equatable {
     public var number: AyuGramProfileNumberChange?
     public var brightness: Double?
     public var style: AyuGramProfileStyleChange?
+    public var removedStickers: Set<String> = []
     public var bio: AyuGramProfileBioChange?
 
     public init(nfts: [AyuGramProfileNft]? = nil, usernames: [String]? = nil, bubbles: Bool? = nil, hideReal: Bool? = nil, hiddenGifts: [String]? = nil, status: AyuGramProfileStatusChange? = nil, number: AyuGramProfileNumberChange? = nil, brightness: Double? = nil, style: AyuGramProfileStyleChange? = nil, bio: AyuGramProfileBioChange? = nil) {
@@ -800,7 +846,7 @@ public struct AyuGramProfilePatch: Equatable {
     }
 
     public var isEmpty: Bool {
-        return self.nfts == nil && self.usernames == nil && self.bubbles == nil && self.hideReal == nil && self.hiddenGifts == nil && self.status == nil && self.number == nil && self.brightness == nil && self.style == nil && self.bio == nil
+        return self.nfts == nil && self.usernames == nil && self.bubbles == nil && self.hideReal == nil && self.hiddenGifts == nil && self.status == nil && self.number == nil && self.brightness == nil && self.style == nil && self.bio == nil && self.removedStickers.isEmpty
     }
 
     var jsonObject: [String: Any] {
@@ -839,6 +885,10 @@ public struct AyuGramProfilePatch: Equatable {
         if let brightness = self.brightness {
             body["background"] = ["brightness": AyuGramProfileEntry.clampBrightness(brightness)]
         }
+        let removed = self.removedStickers.intersection(AyuGramProfileLayoutItem.stickerSlots)
+        if !removed.isEmpty {
+            body["stickers"] = Dictionary(uniqueKeysWithValues: removed.map { ($0, NSNull()) })
+        }
         if let style = self.style {
             switch style {
             case let .set(value):
@@ -873,10 +923,12 @@ public final class AyuGramProfileRelay {
     private var fetchedAt: [Int64: Double] = [:]
     private var pending = Set<Int64>()
     private var inFlight = Set<Int64>()
+    private var supersededLayoutReads = Set<Int64>()
     private var flushScheduled = false
     private var etags: [String: String] = [:]
     private var unavailableUntil: Double = 0.0
     private var recent: [Int64] = []
+    private var avatarBlurPreview: (rawId: Int64, enabled: Bool, background: AyuGramProfileBackground?)?
     private var previews: [Int64: AyuGramProfileLocalMedia] = [:]
     private var listPreviews: [Int64: AyuGramProfileLocalMedia] = [:]
     private var downloading = Set<String>()
@@ -983,7 +1035,33 @@ public final class AyuGramProfileRelay {
         defer {
             self.lock.unlock()
         }
-        return self.entries[rawId]
+        return self.displayEntryLocked(rawId: rawId)
+    }
+
+    private func displayEntryLocked(rawId: Int64) -> AyuGramProfileEntry? {
+        guard let preview = self.avatarBlurPreview, preview.rawId == rawId else {
+            return self.entries[rawId]
+        }
+        var entry = self.entries[rawId] ?? AyuGramProfileEntry(id: rawId, nfts: [], usernames: [], background: nil, bubbles: false, updatedAt: 0.0)
+        var style = entry.effectiveStyle
+        style.usesAvatarBlur = preview.enabled
+        entry.style = style.isStandard ? nil : style
+        entry.background = entry.background ?? preview.background
+        return entry.isEmpty ? nil : entry
+    }
+
+    func setAvatarBlurPreview(rawId: Int64, enabled: Bool?, background: AyuGramProfileBackground? = nil) {
+        self.lock.lock()
+        if let enabled {
+            self.avatarBlurPreview = (rawId, enabled, background)
+        } else if self.avatarBlurPreview?.rawId == rawId {
+            self.avatarBlurPreview = nil
+        } else {
+            self.lock.unlock()
+            return
+        }
+        self.lock.unlock()
+        self.notify([rawId])
     }
 
     public func observe(rawId: Int64) -> AyuGramProfileEntry? {
@@ -1125,6 +1203,16 @@ public final class AyuGramProfileRelay {
         self.lock.lock()
         for id in ids {
             self.inFlight.remove(id)
+            let superseded = self.supersededLayoutReads.remove(id) != nil
+            if let parsed, self.entries[id]?.style?.layout != parsed[id]?.style?.layout {
+                let localVersion = self.entries[id]?.updatedAt ?? 0.0
+                let remoteVersion = parsed[id]?.updatedAt ?? 0.0
+                if superseded || (self.entries[id]?.style?.layout != nil && remoteVersion > 0.0 && remoteVersion < localVersion) {
+                    self.etags.removeValue(forKey: ids.map { String($0) }.joined(separator: ","))
+                    self.fetchedAt[id] = now - self.freshInterval + self.retryInterval
+                    continue
+                }
+            }
             if retry {
                 self.fetchedAt[id] = now - self.freshInterval + self.retryInterval
             } else {
@@ -1149,6 +1237,12 @@ public final class AyuGramProfileRelay {
         var changed = false
         self.lock.lock()
         let value: AyuGramProfileEntry? = entry.isEmpty ? nil : entry
+        if self.entries[entry.id]?.style?.layout != value?.style?.layout {
+            self.pending.remove(entry.id)
+            if self.inFlight.contains(entry.id) {
+                self.supersededLayoutReads.insert(entry.id)
+            }
+        }
         if self.entries[entry.id] != value {
             self.entries[entry.id] = value
             changed = true
@@ -1279,12 +1373,15 @@ public final class AyuGramProfileRelay {
     public func localMedia(rawId: Int64) -> AyuGramProfileLocalMedia? {
         self.lock.lock()
         let preview = self.previews[rawId]
-        let background = self.entries[rawId]?.background
+        let entry = self.displayEntryLocked(rawId: rawId)
         self.lock.unlock()
+        guard entry?.style?.usesAvatarBlur != true else {
+            return nil
+        }
         if let preview {
             return preview
         }
-        return self.cachedMedia(background: background, rawId: rawId)
+        return self.cachedMedia(background: entry?.background, rawId: rawId)
     }
 
     private func cachedMedia(background: AyuGramProfileBackground?, rawId: Int64) -> AyuGramProfileLocalMedia? {

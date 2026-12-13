@@ -2279,6 +2279,16 @@ int SSL_CTX_set_tlsext_servername_arg(SSL_CTX *ctx, void *arg) {
 int SSL_select_next_proto(uint8_t **out, uint8_t *out_len, const uint8_t *peer,
                           unsigned peer_len, const uint8_t *supported,
                           unsigned supported_len) {
+  if (supported == nullptr ||
+      !ssl_is_valid_alpn_list(MakeConstSpan(supported, supported_len)) ||
+      (peer_len != 0 &&
+       (peer == nullptr ||
+        !ssl_is_valid_alpn_list(MakeConstSpan(peer, peer_len))))) {
+    *out = nullptr;
+    *out_len = 0;
+    return OPENSSL_NPN_NO_OVERLAP;
+  }
+
   const uint8_t *result;
   int status;
 

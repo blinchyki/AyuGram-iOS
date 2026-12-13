@@ -1430,6 +1430,23 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 }
                 return .single((account, [(account.id, account)]))
             }
+            let presenceReady = applicationBindings.applicationInForeground
+            |> distinctUntilChanged
+            |> mapToSignal { foreground -> Signal<Bool, NoError> in
+                guard foreground else { return .single(false) }
+                return applicationBindings.applicationIsActive
+                |> mapToSignal { active -> Signal<Bool, NoError> in
+                    guard active else { return .never() }
+                    return Signal { subscriber in
+                        DispatchQueue.main.async {
+                            subscriber.putNext(true)
+                            subscriber.putCompletion()
+                        }
+                        return EmptyDisposable
+                    }
+                }
+                |> take(1)
+            }
             let wakeupManager = SharedWakeupManager(beginBackgroundTask: { name, expiration in
                 let id = application.beginBackgroundTask(withName: name, expirationHandler: expiration)
                 Logger.shared.log("App \(self.episodeId)", "Begin background task \(name): \(id)")
@@ -1441,10 +1458,12 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 application.endBackgroundTask(id)
             }, backgroundTimeRemaining: { application.backgroundTimeRemaining }, acquireIdleExtension: {
                 return applicationBindings.pushIdleTimerExtension()
-            }, activeAccounts: earlyValuesUntilPublished(early: launchPrimaryWakeupAccounts, published: publishedWakeupAccounts), liveLocationPolling: liveLocationPolling, watchTasks: .single(nil), inForeground: applicationBindings.applicationInForeground, hasActiveAudioSession: self.hasActiveAudioSession.get(), notificationManager: notificationManager, mediaManager: sharedContext.mediaManager, callManager: sharedContext.callManager, accountUserInterfaceInUse: { id in
+            }, activeAccounts: earlyValuesUntilPublished(early: launchPrimaryWakeupAccounts, published: publishedWakeupAccounts), liveLocationPolling: liveLocationPolling, watchTasks: .single(nil), inForeground: applicationBindings.applicationInForeground, presenceReady: presenceReady, hasActiveAudioSession: self.hasActiveAudioSession.get(), notificationManager: notificationManager, mediaManager: sharedContext.mediaManager, callManager: sharedContext.callManager, accountUserInterfaceInUse: { id in
                 return sharedContext.accountUserInterfaceInUse(id)
             }, presentationData: {
                 return sharedContext.currentPresentationData.with({ $0 })
+            }, notificationSettings: {
+                return sharedContext.currentInAppNotificationSettings.with { $0 }
             })
             let sharedApplicationContext = SharedApplicationContext(sharedContext: sharedContext, notificationManager: notificationManager, wakeupManager: wakeupManager)
             // The dictation's speech models follow the accounts' stored lists (messages.getTranscriptionModels).
@@ -1634,6 +1653,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 contextValue.context.account.shouldKeepBackgroundDownloadConnections.set(.single(false))
             }
             self.crashReportPromptDisposable.set(nil)
+            if let previous = self.contextValue, previous.context !== context?.context {
+                AyuGramPluginManager.shared.suspend()
+            }
             self.contextValue = context
             if let context = context {
                 setupLegacyComponents(context: context.context)
@@ -1861,7 +1883,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                         return .single(applicationShortcutItems(strings: presentationData.strings, otherAccountName: otherAccountName))
                     }
                 } else {
-                    return .single([])
+                    return .single([ghostApplicationShortcutItem(locale: Locale.current.languageCode ?? "en")])
                 }
             }
             |> distinctUntilChanged
@@ -2069,6 +2091,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
 
     func attach(scene: UIWindowScene, connectionOptions: UIScene.ConnectionOptions) {
+        if connectionOptions.shortcutItem?.type == ApplicationShortcutItemType.ghost.rawValue {
+            AyuGramSettings.shared.openWithGhostMode()
+        }
         AyuLegacyUILaunch.countUserLaunch()
         self.statusBarHost?.scene = scene
         self.window?.windowScene = scene
@@ -2109,7 +2134,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             self.handleUserActivity(userActivity)
         }
 
-        if let shortcutItem = connectionOptions.shortcutItem {
+        if let shortcutItem = connectionOptions.shortcutItem, shortcutItem.type != ApplicationShortcutItemType.ghost.rawValue {
             self.handleShortcutItem(shortcutItem, completionHandler: { _ in })
         }
     }
@@ -3320,6 +3345,11 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
     
     func handleShortcutItem(_ shortcutItem: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
+        if shortcutItem.type == ApplicationShortcutItemType.ghost.rawValue {
+            AyuGramSettings.shared.openWithGhostMode()
+            completionHandler(true)
+            return
+        }
         let _ = (self.sharedContextPromise.get()
         |> take(1)
         |> deliverOnMainQueue).start(next: { sharedContext in
@@ -3344,6 +3374,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                                     context.switchAccount()
                                 case .appIcon:
                                     context.openAppIcon()
+                                case .ghost:
+                                    break
                             }
                         }
                     }
@@ -3758,11 +3790,38 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         }
         
         let _ = (accountIdFromNotification(notification, sharedContext: self.sharedContextPromise.get())
+        |> timeout(1.0, queue: Queue.mainQueue(), alternate: .single(nil))
+        |> take(1)
         |> deliverOnMainQueue).start(next: { accountId in
-            if let context = self.contextValue {
-                if let accountId = accountId, context.context.account.id != accountId || notification.request.content.userInfo["url"] != nil {
-                    completionHandler([.banner, .list])
+            guard let context = self.contextValue?.context, let accountId else {
+                completionHandler([])
+                return
+            }
+            let settings = context.sharedContext.currentInAppNotificationSettings.with { $0 }
+            let secondary = context.account.id != accountId
+            guard AyuGramNotificationPolicy.allows(accountId: accountId.int64, primaryId: context.account.id.int64, allAccounts: settings.displayNotificationsFromAllAccounts),
+                  secondary || notification.request.content.userInfo["url"] != nil else {
+                completionHandler([])
+                return
+            }
+            var options: UNNotificationPresentationOptions = secondary && !settings.displayPreviews ? [] : [.banner, .list]
+            if secondary && settings.playSounds && notification.request.content.sound != nil {
+                options.insert(.sound)
+            }
+            if secondary {
+                guard let lock = context.sharedContext.appLockContext as? AppLockContextImpl else {
+                    completionHandler([])
+                    return
                 }
+                let presentationOptions = options
+                let _ = (lock.isCurrentlyLocked
+                |> timeout(1.0, queue: Queue.mainQueue(), alternate: .single(true))
+                |> take(1)
+                |> deliverOnMainQueue).start(next: { locked in
+                    completionHandler(locked ? [] : presentationOptions)
+                })
+            } else {
+                completionHandler(options)
             }
         })
     }

@@ -3,6 +3,8 @@ import Postbox
 import SwiftSignalKit
 internal import TelegramApi
 
+public typealias AyuNotificationMessage = (messages: [Message], groupId: PeerGroupId, notify: Bool, threadData: MessageHistoryThreadData?, sound: PeerMessageSound, displayContents: Bool)
+
 private final class UpdatedWebpageSubscriberContext {
     let subscribers = Bag<(TelegramMediaWebpage?) -> Void>()
 }
@@ -55,9 +57,13 @@ final class AccountStateEventHub {
     private let updateConfigRequested: (() -> Void)?
     private let isPremiumUpdated: (() -> Void)?
 
-    private let notificationMessagesPipe = ValuePipe<[([Message], PeerGroupId, Bool, MessageHistoryThreadData?)]>()
-    var notificationMessages: Signal<[([Message], PeerGroupId, Bool, MessageHistoryThreadData?)], NoError> {
+    private let notificationMessagesPipe = ValuePipe<[AyuNotificationMessage]>()
+    var notificationMessagesWithSound: Signal<[AyuNotificationMessage], NoError> {
         return self.notificationMessagesPipe.signal()
+    }
+    var notificationMessages: Signal<[([Message], PeerGroupId, Bool, MessageHistoryThreadData?)], NoError> {
+        return self.notificationMessagesWithSound
+        |> map { batch in batch.map { ($0.messages, $0.groupId, $0.notify, $0.threadData) } }
     }
 
     private let reactionNotificationsPipe = ValuePipe<[(reactionAuthor: Peer, reaction: MessageReaction.Reaction, message: Message, timestamp: Int32)]>()
@@ -240,32 +246,24 @@ final class AccountStateEventHub {
                 }
             })
         }
-        let signal = self.postbox.transaction { transaction -> [([Message], PeerGroupId, Bool, MessageHistoryThreadData?)] in
-            var messageList: [([Message], PeerGroupId, Bool, MessageHistoryThreadData?)] = []
+        let signal = self.postbox.transaction { transaction -> [AyuNotificationMessage] in
+            var messageList: [AyuNotificationMessage] = []
 
             for id in events.addedIncomingMessageIds {
-                let (messages, notify, _, _, threadData) = messagesForNotification(transaction: transaction, id: id, alwaysReturnMessage: false)
+                let (messages, notify, sound, displayContents, threadData) = messagesForNotification(transaction: transaction, id: id, alwaysReturnMessage: false)
                 if !messages.isEmpty {
-                    messageList.append((messages, .root, notify, threadData))
+                    messageList.append((messages, .root, notify, threadData, sound, displayContents))
                 }
             }
-            var wasScheduledMessages: [Message] = []
-            for id in events.wasScheduledMessageIds {
-                if let message = transaction.getMessage(id) {
-                    wasScheduledMessages.append(message)
-                }
-            }
-            if !wasScheduledMessages.isEmpty {
-                var threadData: MessageHistoryThreadData?
-                let first = wasScheduledMessages[0]
-                for attr in first.attributes {
-                    if let attribute = attr as? ReplyMessageAttribute {
-                        if let threadId = attribute.threadMessageId {
-                            threadData = transaction.getMessageHistoryThreadInfo(peerId: first.id.peerId, threadId: Int64(threadId.id))?.data.get(MessageHistoryThreadData.self)
-                        }
+            if !events.wasScheduledMessageIds.isEmpty {
+                var handled = Set(events.addedIncomingMessageIds)
+                for id in events.wasScheduledMessageIds where handled.insert(id).inserted {
+                    let result = messagesForNotification(transaction: transaction, id: id, alwaysReturnMessage: false)
+                    guard let message = result.messages.first, message.id == id else {
+                        continue
                     }
+                    messageList.append(([message], .root, true, result.threadData, result.sound, result.displayContents))
                 }
-                messageList.append((wasScheduledMessages, .root, true, threadData))
             }
             return messageList
         }

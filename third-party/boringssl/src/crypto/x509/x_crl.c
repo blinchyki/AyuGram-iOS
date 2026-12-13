@@ -275,9 +275,7 @@ static int setup_idp(X509_CRL *crl, ISSUING_DIST_POINT *idp) {
     crl->idp_flags |= IDP_REASONS;
   }
 
-  // TODO(davidben): The new verifier does not support nameRelativeToCRLIssuer.
-  // Remove this?
-  return DIST_POINT_set_dpname(idp->distpoint, X509_CRL_get_issuer(crl));
+  return 1;
 }
 
 ASN1_SEQUENCE_ref(X509_CRL, crl_cb) = {

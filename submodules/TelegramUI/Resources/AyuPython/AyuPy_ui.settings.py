@@ -103,6 +103,14 @@ class Custom(_Item):
         self.create_sub_fragment = create_sub_fragment
         self.link_alias = link_alias
         self.text = str(kwargs.get("text") or "")
+        if view is not None and on_click is None and create_sub_fragment is None:
+            from _ayu_ui import View
+            if isinstance(view, View):
+                self.on_click = self._open_view
+
+    def _open_view(self, sender):
+        from ui.alert import AlertDialogBuilder
+        AlertDialogBuilder().set_title(self.text).set_view(self.view).show()
 
 
 class SimpleSettingFactory:

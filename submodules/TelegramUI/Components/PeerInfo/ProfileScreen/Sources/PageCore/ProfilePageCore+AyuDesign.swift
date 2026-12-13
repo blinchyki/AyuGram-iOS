@@ -25,6 +25,20 @@ struct AyuProfileDesignInfo: Equatable {
     var isEmpty: Bool {
         return !self.designing && self.layout.isEmpty && self.avatarScale == 1.0 && self.titleScale == 1.0 && self.stickers.isEmpty
     }
+
+    func stickerGeometry(_ slot: String, source: AyuProfileStickerSource, width: CGFloat) -> AyuProfileStickerGeometry {
+        let item = self.layout[slot] ?? .identity
+        return AyuProfileStickerGeometry(
+            pageWidth: width,
+            aspect: source.aspect,
+            offset: CGPoint(x: CGFloat(item.x), y: CGFloat(item.y)),
+            scale: CGFloat(item.scale),
+            alpha: CGFloat(item.alpha),
+            hidden: item.hidden,
+            designing: self.designing,
+            cornerRadius: CGFloat(item.cornerRadius ?? AyuGramProfileLayoutItem.defaultCornerRadius)
+        )
+    }
 }
 
 final class AyuProfileDesignerShieldView: UIView {
@@ -72,7 +86,9 @@ final class AyuProfileDesignerContext: NSObject, UIGestureRecognizerDelegate {
     var serverPresenceTimer: SwiftSignalKit.Timer?
     let serverPresenceDisposable = MetaDisposable()
     var lastLayoutWidth: CGFloat = 0.0
-    var lastCollapseSignature = ""
+    var lastHeaderSignature: String?
+    var contentBottomBeforeStickers: CGFloat = 0.0
+    var lastContentBottom: CGFloat = 0.0
     private var panMode: AyuProfileDesignerPanMode = .move
     private var panStartItem: AyuGramProfileLayoutItem?
     private var panStartKey: String?
@@ -82,6 +98,10 @@ final class AyuProfileDesignerContext: NSObject, UIGestureRecognizerDelegate {
     private var panStartOffset: CGFloat = 0.0
     private var pinchStartItem: AyuGramProfileLayoutItem?
     private var pinchStartKey: String?
+
+    var isAdjustingSticker: Bool {
+        return self.info?.designing == true && (self.panStartKey ?? self.pinchStartKey).map(AyuGramProfileDesigner.isSticker) == true
+    }
 
     static let cardKeys: [String] = ["nowplaying", "channel", "info", "sections"]
     static let hitOrder: [String] = AyuGramProfileLayoutItem.stickerSlots.reversed() + ["server", "balance", "status", "title", "music", "buttons", "avatar", "nowplaying", "channel", "info", "sections", "bubbles"]
@@ -257,7 +277,10 @@ extension ProfilePageCore {
                 let previous = self.ayuDesigner.info
                 self.ayuRefreshDesignInfo()
                 let current = self.ayuDesigner.info
-                if previous?.designing == true && current?.designing == true {
+                if previous?.designing == true || current?.designing == true {
+                    if previous?.designing != current?.designing {
+                        self.ayuDesigner.lastHeaderSignature = nil
+                    }
                     self.ayuScheduleDesignerFastPass()
                 } else if previous != nil || current != nil {
                     self.pageMotion.inputsChanged()
@@ -314,6 +337,7 @@ extension ProfilePageCore {
                 result[key] = pose
             }
         }
+        self.headerView.ayuFitDesignText(&result, factor: factor, expanded: { self.ayuDesignPose($0, factor: 1.0) })
         return result
     }
 
@@ -411,15 +435,28 @@ extension ProfilePageCore {
         }
     }
 
-    private func ayuCardCollapseSignature() -> String {
-        guard let info = self.ayuDesigner.info else {
-            return ""
+    func ayuContentBottomWithStickers(_ minimum: CGFloat, width: CGFloat) -> CGFloat {
+        let designer = self.ayuDesigner
+        designer.contentBottomBeforeStickers = minimum
+        let bottom = self.ayuStickerBottom(width: width)
+        if let info = designer.info, info.designing {
+            designer.lastHeaderSignature = self.ayuHeaderLayoutSignature(info)
+            designer.lastContentBottom = bottom
         }
-        return AyuProfileDesignerContext.cardKeys.map { key -> String in
-            let item = info.layout[key] ?? .identity
-            let moved = key == "nowplaying" && (item.x != 0.0 || item.y != 0.0)
-            return "\(key):\(item.hidden && !info.designing):\(moved):\(item.scale)"
-        }.joined(separator: ",")
+        return bottom
+    }
+
+    private func ayuStickerBottom(width: CGFloat) -> CGFloat {
+        var bottom = self.ayuDesigner.contentBottomBeforeStickers
+        guard !self.isEditing, !self.isSearching, width > 1.0, let info = self.ayuDesigner.info, !info.stickers.isEmpty else {
+            return bottom
+        }
+        for slot in AyuGramProfileLayoutItem.stickerSlots {
+            if let source = info.stickers[slot] {
+                bottom = info.stickerGeometry(slot, source: source, width: width).extendingContentBottom(bottom)
+            }
+        }
+        return bottom
     }
 
     private func ayuScheduleDesignerFastPass() {
@@ -433,19 +470,22 @@ extension ProfilePageCore {
                 return
             }
             self.ayuDesigner.fastPassScheduled = false
-            guard self.ayuDesigner.info?.designing == true else {
+            guard let info = self.ayuDesigner.info, info.designing else {
+                self.host?.pageCoreNeedsUpdate(transition: .immediate)
                 return
             }
             let currentWidth = self.pageScroller.bounds.width
             if self.ayuDesigner.lastLayoutWidth > 0.0 && abs(currentWidth - self.ayuDesigner.lastLayoutWidth) > 0.5 {
                 self.ayuDesigner.lastLayoutWidth = currentWidth
-                self.pageMotion.inputsChanged()
+                self.host?.pageCoreNeedsUpdate(transition: .immediate)
                 return
             }
-            let signature = self.ayuCardCollapseSignature()
-            if signature != self.ayuDesigner.lastCollapseSignature {
-                self.ayuDesigner.lastCollapseSignature = signature
+            if self.ayuHeaderLayoutSignature(info) != self.ayuDesigner.lastHeaderSignature || self.ayuStickerBottom(width: currentWidth) != self.ayuDesigner.lastContentBottom {
                 self.host?.pageCoreNeedsUpdate(transition: .immediate)
+            }
+            if abs(self.pageScroller.offset) > 0.01 || self.pageMotion.state.expand > 0.01 {
+                self.pageMotion.inputsChanged()
+                return
             }
             let factor = self.ayuDesignFactor(scroll: self.pageScroller.offset, expand: self.pageMotion.state.expand)
             CATransaction.begin()
@@ -516,11 +556,10 @@ extension ProfilePageCore {
             designer.stickerViews.removeValue(forKey: slot)
         }
         let width = self.pageScroller.bounds.width
-        guard !sources.isEmpty, width > 1.0 else {
+        guard let info, !sources.isEmpty, width > 1.0 else {
             return
         }
         let anchor = self.host?.pageCoreAyuStickerAnchorView
-        let designing = info?.designing == true
         for slot in AyuGramProfileLayoutItem.stickerSlots {
             guard let source = sources[slot] else {
                 continue
@@ -531,7 +570,6 @@ extension ProfilePageCore {
             } else {
                 view = AyuGramProfileMediaView(frame: CGRect())
                 view.showsShade = false
-                view.layer.cornerRadius = 16.0
                 view.layer.cornerCurve = .continuous
                 if let anchor, anchor.superview === self.pageContentView {
                     self.pageContentView.insertSubview(view, belowSubview: anchor)
@@ -543,24 +581,18 @@ extension ProfilePageCore {
             view.setMedia(url: source.url, isVideo: source.isVideo)
             view.backgroundColor = source.url == nil ? UIColor(white: 0.5, alpha: 0.25) : .clear
             view.isActive = true
-            let item = info?.layout[slot] ?? .identity
-            let aspect = max(0.3, min(3.0, source.aspect.isFinite && source.aspect > 0.0 ? source.aspect : 1.0))
-            let sideWidth = width * 0.42 * CGFloat(item.scale)
-            let size = CGSize(width: floor(sideWidth), height: floor(sideWidth / aspect))
-            let center = CGPoint(x: width * 0.5 + CGFloat(item.x) * width, y: width * 0.5 + CGFloat(item.y) * width)
-            let bounds = CGRect(origin: CGPoint(), size: size)
-            if view.bounds != bounds {
-                view.bounds = bounds
+            let geometry = info.stickerGeometry(slot, source: source, width: width)
+            if view.bounds != geometry.bounds {
+                view.bounds = geometry.bounds
             }
-            if view.center != center {
-                view.center = center
+            if view.center != geometry.center {
+                view.center = geometry.center
             }
-            var alpha: CGFloat = item.hidden ? 0.0 : CGFloat(item.alpha)
-            if designing && item.hidden {
-                alpha = 0.25
+            if view.layer.cornerRadius != geometry.cornerRadius {
+                view.layer.cornerRadius = geometry.cornerRadius
             }
-            view.alpha = alpha
-            view.isHidden = alpha < 0.01
+            view.alpha = geometry.alpha
+            view.isHidden = geometry.isHidden
         }
     }
 
@@ -589,10 +621,10 @@ extension ProfilePageCore {
             }
             return
         }
-        let balancePose = self.ayuDesignPose("balance", factor: factor)
-        let musicPose = self.ayuDesignPose("music", factor: factor)
+        let balancePose = self.ayuDesignPose("balance", factor: cardFactor)
+        let musicPose = self.ayuDesignPose("music", factor: cardFactor)
         let bubblesPose = self.ayuDesignPose("bubbles", factor: factor)
-        let buttonsPose = self.ayuDesignPose("buttons", factor: factor)
+        let buttonsPose = self.ayuDesignPose("buttons", factor: cardFactor)
         if let view = self.balancePillView {
             self.ayuDesignApplyView(view, pose: balancePose)
         }

@@ -89,18 +89,32 @@ public enum AyuGramLinkSafety {
         return trustedHosts.contains(where: { host == $0 || host.hasSuffix("." + $0) })
     }
 
-    public static var allowedScriptHosts: Set<String> {
-        return Set(UserDefaults.standard.stringArray(forKey: allowedKey) ?? [])
+    public static func scriptOrigin(for url: URL?) -> String? {
+        guard let url, let scheme = url.scheme?.lowercased(), ["https", "http", "tonsite"].contains(scheme),
+              let host = url.host?.lowercased(), !host.isEmpty else {
+            return nil
+        }
+        var origin = URLComponents()
+        origin.scheme = scheme
+        origin.host = host
+        if let port = url.port, !(scheme == "https" && port == 443 || scheme == "http" && port == 80) {
+            guard (0 ... 65535).contains(port) else { return nil }
+            origin.port = port
+        }
+        return origin.string
     }
 
-    public static func allowScript(host: String) {
-        guard let host = normalizedHost(host) else {
-            return
+    public static func allowScript(for url: URL, confirmedOrigin: String, pendingURL: URL?) -> Bool {
+        guard scriptOrigin(for: url) == confirmedOrigin,
+              pendingURL == nil || scriptOrigin(for: pendingURL) == confirmedOrigin,
+              shouldBlockScript(for: url) else {
+            return false
         }
-        var hosts = allowedScriptHosts
-        hosts.insert(host)
-        UserDefaults.standard.set(Array(Array(hosts).sorted().suffix(500)), forKey: allowedKey)
+        let origins = UserDefaults.standard.stringArray(forKey: allowedKey) ?? []
+        let previous = origins.filter { $0.contains("://") && $0 != confirmedOrigin }
+        UserDefaults.standard.set(Array(previous.suffix(499)) + [confirmedOrigin], forKey: allowedKey)
         NotificationCenter.default.post(name: didChange, object: nil)
+        return true
     }
 
     public static func clearAllowedScripts() {
@@ -108,15 +122,18 @@ public enum AyuGramLinkSafety {
         NotificationCenter.default.post(name: didChange, object: nil)
     }
 
-    public static func shouldBlockScript(host: String?) -> Bool {
-        guard isVulnerableSystem, scriptGuard, let host = normalizedHost(host) else {
+    public static func shouldBlockScript(for url: URL?) -> Bool {
+        guard isVulnerableSystem, scriptGuard, let url, let scheme = url.scheme?.lowercased(),
+              ["https", "http", "tonsite"].contains(scheme) else {
             return false
         }
-        if isTrusted(host: host) {
+        guard let origin = scriptOrigin(for: url) else {
+            return true
+        }
+        if scheme == "https", url.port == nil || url.port == 443, let host = url.host?.lowercased(), isTrusted(host: host) {
             return false
         }
-        let allowed = allowedScriptHosts
-        return !candidateHosts(host).contains(where: { allowed.contains($0) })
+        return UserDefaults.standard.stringArray(forKey: allowedKey)?.contains(origin) != true
     }
 
     public static var noticeShown: Bool {

@@ -10,7 +10,7 @@ import SGItemListUI
 import SGSimpleSettings
 import SGStrings
 
-private enum AyuAppearanceSection: Int32, SGItemListSection { case preview, media, visibility, dim, blur, rows, newYear, effects, amount, size, reset, personal, glass, icons, oled }
+private enum AyuAppearanceSection: Int32, SGItemListSection { case preview, media, visibility, dim, blur, rows, newYear, effects, amount, size, direction, reset, personal, glass, icons, oled }
 private enum AyuAppearanceToggle: Hashable { case enabled, motion, newYear, newYearAuto, particles, particlesInChats, seasonal, drift, fireworks, parallax, adaptiveIcons, oled }
 private enum AyuAppearanceSlider: Hashable { case dim, blur, rows, amount, size, glass }
 private enum AyuAppearanceAction: Hashable { case photo, video, wallpaper, reset, particleKind, particleMix, selectKind(Int32), previewKind(Int32), font, badge, effects, iconColor }
@@ -20,11 +20,12 @@ private enum AyuAppearanceEntry: ItemListNodeEntry {
     case preview(AyuGramAppearanceScope, AyuGramAppearanceSettings)
     case setting(AyuAppearanceSettingEntry)
     case kindOption(Int, Int32, String, Bool)
+    case direction(Double?)
     var section: ItemListSectionId {
-        switch self { case .preview: return AyuAppearanceSection.preview.rawValue; case let .setting(value): return value.section; case .kindOption: return AyuAppearanceSection.effects.rawValue }
+        switch self { case .preview: return AyuAppearanceSection.preview.rawValue; case let .setting(value): return value.section; case .kindOption: return AyuAppearanceSection.effects.rawValue; case .direction: return AyuAppearanceSection.direction.rawValue }
     }
     var stableId: Int {
-        switch self { case .preview: return 0; case let .setting(value): return value.stableId + 1; case let .kindOption(id, _, _, _): return id }
+        switch self { case .preview: return 0; case let .setting(value): return value.stableId + 1; case let .kindOption(id, _, _, _): return id; case .direction: return 50 }
     }
     static func < (lhs: AyuAppearanceEntry, rhs: AyuAppearanceEntry) -> Bool { lhs.stableId < rhs.stableId }
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
@@ -35,6 +36,10 @@ private enum AyuAppearanceEntry: ItemListNodeEntry {
             }
             return AyuGramAppearancePreviewItem(data: presentationData, scope: scope, settings: settings, sectionId: section)
         case let .setting(value): return value.item(presentationData: presentationData, arguments: arguments)
+        case let .direction(bearing):
+            return AyuGramParticleDirectionItem(data: presentationData, direction: bearing, sectionId: self.section, updated: { value in
+                AyuGramAppearance.shared.update { $0.particleDirection = value }
+            })
         case let .kindOption(_, kind, title, selected):
             let args = arguments as! SGItemListArguments<AyuAppearanceToggle, AyuAppearanceSlider, AyuAppearanceUnused, AyuAppearanceAction, AyuAppearanceAction>
             return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: (selected ? "✓  " : "      ") + title, kind: selected ? .generic : .neutral, alignment: .natural, sectionId: self.section, style: .blocks, action: {
@@ -185,7 +190,7 @@ public func ayuGramAppearanceController(context: AccountContext, scope: AyuGramA
     |> map { data, _, expanded -> (ItemListControllerState, (ItemListNodeState, SGItemListArguments<AyuAppearanceToggle, AyuAppearanceSlider, AyuAppearanceUnused, AyuAppearanceAction, AyuAppearanceAction>)) in
         let settings = AyuGramAppearance.shared.effectiveSettings(for: scope)
         let locale = data.strings.baseLanguageCode
-        var kindOptions: [AyuAppearanceEntry] = []
+        var customEntries: [AyuAppearanceEntry] = []
         var settingsEntries: [AyuAppearanceSettingEntry] = [
             .header(id: 0, section: .media, text: i18n(scope == .chatList ? "Ayu.ChatListBackground" : "Ayu.ConversationBackground", locale), badge: nil),
             .action(id: 1, section: .media, actionType: .photo, text: data.strings.Common_ChoosePhoto, kind: .generic),
@@ -202,8 +207,9 @@ public func ayuGramAppearanceController(context: AccountContext, scope: AyuGramA
                 .header(id: 9, section: .rows, text: i18n("Ayu.RowOpacity", locale), badge: nil),
                 .rangedPercentageSlider(id: 10, section: .rows, settingName: .rows, value: Int32((settings.rowOpacity * 100).rounded()), minimum: 35, maximum: 100)
             ]
-            let stored = AyuGramAppearance.shared.settings
+            let stored = settings
             let effects = stored.effects
+            customEntries.append(.direction(effects.particleDirection))
             let kindKeys = ["Ayu.ParticlesSnow", "Ayu.ParticlesFlakes", "Ayu.ParticlesSakura", "Ayu.ParticlesStars", "Ayu.ParticlesLeaves", "Ayu.ParticlesRain"]
             let selectedKind: Int32 = stored.seasonal == true ? -1 : min(Int32(kindKeys.count - 1), max(0, stored.particleKind ?? 1))
             let kindName = selectedKind < 0 ? i18n("Ayu.ParticlesSeasonal", locale) : i18n(kindKeys[Int(selectedKind)], locale)
@@ -230,7 +236,7 @@ public func ayuGramAppearanceController(context: AccountContext, scope: AyuGramA
             if expanded {
                 let options: [(Int32, String)] = [(1, "Ayu.ParticlesFlakes"), (0, "Ayu.ParticlesSnow"), (2, "Ayu.ParticlesSakura"), (3, "Ayu.ParticlesStars"), (4, "Ayu.ParticlesLeaves"), (5, "Ayu.ParticlesRain"), (-1, "Ayu.ParticlesSeasonal")]
                 for (index, option) in options.enumerated() {
-                    kindOptions.append(.kindOption(19 + index, option.0, i18n(option.1, locale), option.0 == selectedKind))
+                    customEntries.append(.kindOption(19 + index, option.0, i18n(option.1, locale), option.0 == selectedKind))
                 }
                 settingsEntries.append(.notice(id: 26, section: .effects, text: i18n("Ayu.ParticlesHoldHint", locale)))
             }
@@ -276,7 +282,7 @@ public func ayuGramAppearanceController(context: AccountContext, scope: AyuGramA
             settingsEntries.append(.toggle(id: 75, section: .oled, settingName: .oled, value: AyuGramOLEDMode.isEnabled, text: i18n("Ayu.OLED", locale), enabled: true))
             settingsEntries.append(.notice(id: 76, section: .oled, text: i18n("Ayu.OLED.Info", locale)))
         }
-        let entries: [AyuAppearanceEntry] = ([.preview(scope, settings)] + settingsEntries.map(AyuAppearanceEntry.setting) + kindOptions).sorted(by: { $0.stableId < $1.stableId })
+        let entries: [AyuAppearanceEntry] = ([.preview(scope, settings)] + settingsEntries.map(AyuAppearanceEntry.setting) + customEntries).sorted(by: { $0.stableId < $1.stableId })
         let state = ItemListControllerState(presentationData: ItemListPresentationData(data), title: .text(scope == .chatList ? data.strings.Appearance_Title : data.strings.Wallpaper_Title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: data.strings.Common_Back))
         return (state, (ItemListNodeState(presentationData: ItemListPresentationData(data), entries: entries, style: .blocks), arguments))
     }

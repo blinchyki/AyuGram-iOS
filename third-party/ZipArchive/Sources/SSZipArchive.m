@@ -10,6 +10,7 @@
 #include "minizip/mz_compat.h"
 #include "minizip/mz_zip.h"
 #include <zlib.h>
+#include <errno.h>
 #include <sys/stat.h>
 
 NSString *const SSZipArchiveErrorDomain = @"SSZipArchiveErrorDomain";
@@ -18,6 +19,33 @@ NSString *const SSZipArchiveErrorDomain = @"SSZipArchiveErrorDomain";
 
 int _zipOpenEntry(zipFile entry, NSString *name, const zip_fileinfo *zipfi, int level, NSString *password, BOOL aes);
 BOOL _fileIsSymbolicLink(const unz_file_info *fileInfo);
+
+// Do not follow links already present under the caller's extraction directory.
+static BOOL SSZipAllowsOutputPath(NSString *destination, NSString *relativePath) {
+    if (relativePath.length == 0 || [relativePath isAbsolutePath]) {
+        return NO;
+    }
+    NSString *current = destination;
+    for (NSString *component in relativePath.pathComponents) {
+        if ([component isEqualToString:@".."]) {
+            return NO;
+        }
+        current = [current stringByAppendingPathComponent:component];
+        struct stat info;
+        const char *path = current.fileSystemRepresentation;
+        if (path == NULL) {
+            return NO;
+        }
+        if (lstat(path, &info) != 0) {
+            if (errno != ENOENT) {
+                return NO;
+            }
+        } else if (S_ISLNK(info.st_mode)) {
+            return NO;
+        }
+    }
+    return YES;
+}
 
 #ifndef API_AVAILABLE
 // Xcode 7- compatibility
@@ -356,11 +384,6 @@ BOOL _fileIsSymbolicLink(const unz_file_info *fileInfo);
                 continue;
             }
             
-            // Check if it contains directory
-            BOOL isDirectory = NO;
-            if (filename[fileInfo.size_filename-1] == '/' || filename[fileInfo.size_filename-1] == '\\') {
-                isDirectory = YES;
-            }
             free(filename);
             
             // Sanitize paths in the file name.
@@ -468,11 +491,6 @@ BOOL _fileIsSymbolicLink(const unz_file_info *fileInfo);
                 continue;
             }
             
-            // Check if it contains directory
-            BOOL isDirectory = NO;
-            if (filename[fileInfo.size_filename-1] == '/' || filename[fileInfo.size_filename-1] == '\\') {
-                isDirectory = YES;
-            }
             free(filename);
             
             // Sanitize paths in the file name.
@@ -486,6 +504,11 @@ BOOL _fileIsSymbolicLink(const unz_file_info *fileInfo);
                 unzCloseCurrentFile(zip);
                 ret = unzGoToNextFile(zip);
                 continue;
+            }
+            if (fileIsSymbolicLink) {
+                unzCloseCurrentFile(zip);
+                success = NO;
+                break;
             }
             
             NSString *fullPath = toPath;
@@ -767,10 +790,8 @@ BOOL _fileIsSymbolicLink(const unz_file_info *fileInfo);
             }
             
             // Check if it contains directory
-            BOOL isDirectory = NO;
-            if (filename[fileInfo.size_filename-1] == '/' || filename[fileInfo.size_filename-1] == '\\') {
-                isDirectory = YES;
-            }
+            BOOL isDirectory = fileInfo.size_filename > 0 &&
+                (filename[fileInfo.size_filename - 1] == '/' || filename[fileInfo.size_filename - 1] == '\\');
             free(filename);
             
             // Sanitize paths in the file name.
@@ -780,6 +801,15 @@ BOOL _fileIsSymbolicLink(const unz_file_info *fileInfo);
                 strPath = @(currentFileNumber).stringValue;
             }
             
+            // CVE-2022-36943: AyuGram's model archives require only files and directories.
+            if (fileIsSymbolicLink || !SSZipAllowsOutputPath(destination, strPath)) {
+                unzippingError = [NSError errorWithDomain:SSZipArchiveErrorDomain
+                                                     code:SSZipArchiveErrorCodeFailedToWriteFile
+                                                 userInfo:@{NSLocalizedDescriptionKey: @"Unsafe archive path or symbolic link"}];
+                unzCloseCurrentFile(zip);
+                success = NO;
+                break;
+            }
             NSString *fullPath = [destination stringByAppendingPathComponent:strPath];
             NSError *err = nil;
             NSDictionary *directoryAttr;
@@ -811,9 +841,9 @@ BOOL _fileIsSymbolicLink(const unz_file_info *fileInfo);
                 continue;
             }
             
-            if (isDirectory && !fileIsSymbolicLink) {
+            if (isDirectory) {
                 // nothing to read/write for a directory
-            } else if (!fileIsSymbolicLink) {
+            } else {
                 // ensure we are not creating stale file entries
                 int readBytes = unzReadCurrentFile(zip, buffer, 4096);
                 if (readBytes >= 0) {
@@ -942,53 +972,6 @@ BOOL _fileIsSymbolicLink(const unz_file_info *fileInfo);
                     // Let's assume other errors are caused by Content Not Readable
                     success = NO;
                     break;
-                }
-            }
-            else
-            {
-                // Assemble the path for the symbolic link
-                NSMutableString *destinationPath = [NSMutableString string];
-                int bytesRead = 0;
-                while ((bytesRead = unzReadCurrentFile(zip, buffer, 4096)) > 0)
-                {
-                    buffer[bytesRead] = 0;
-                    [destinationPath appendString:@((const char *)buffer)];
-                }
-                if (bytesRead < 0) {
-                    // Let's assume error Z_DATA_ERROR is caused by an invalid password
-                    // Let's assume other errors are caused by Content Not Readable
-                    success = NO;
-                    break;
-                }
-                
-                // Check if the symlink exists and delete it if we're overwriting
-                if (overwrite)
-                {
-                    if ([fileManager fileExistsAtPath:fullPath])
-                    {
-                        NSError *localError = nil;
-                        BOOL removeSuccess = [fileManager removeItemAtPath:fullPath error:&localError];
-                        if (!removeSuccess)
-                        {
-                            NSString *message = [NSString stringWithFormat:@"Failed to delete existing symbolic link at \"%@\"", localError.localizedDescription];
-                            NSLog(@"[SSZipArchive] %@", message);
-                            success = NO;
-                            unzippingError = [NSError errorWithDomain:SSZipArchiveErrorDomain code:localError.code userInfo:@{NSLocalizedDescriptionKey: message}];
-                        }
-                    }
-                }
-                
-                // Create the symbolic link (making sure it stays relative if it was relative before)
-                int symlinkError = symlink([destinationPath cStringUsingEncoding:NSUTF8StringEncoding],
-                                           [fullPath cStringUsingEncoding:NSUTF8StringEncoding]);
-                
-                if (symlinkError != 0)
-                {
-                    // Bubble the error up to the completion handler
-                    NSString *message = [NSString stringWithFormat:@"Failed to create symbolic link at \"%@\" to \"%@\" - symlink() error code: %d", fullPath, destinationPath, errno];
-                    NSLog(@"[SSZipArchive] %@", message);
-                    success = NO;
-                    unzippingError = [NSError errorWithDomain:NSPOSIXErrorDomain code:symlinkError userInfo:@{NSLocalizedDescriptionKey: message}];
                 }
             }
             
@@ -1585,7 +1568,10 @@ BOOL _fileIsSymbolicLink(const unz_file_info *fileInfo)
     // "a/b/../c.txt" -> "a/c.txt"
     strPath = [NSURL URLWithString:strPath].standardizedURL.absoluteString;
     
-    // Remove the "file:///" scheme
+    // CVE-2023-39136: normalization may not leave a complete file URL prefix.
+    if (![strPath hasPrefix:@"file:///"]) {
+        return nil;
+    }
     strPath = [strPath substringFromIndex:8];
     
     // Remove the percent-encoding

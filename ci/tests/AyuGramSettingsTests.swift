@@ -114,8 +114,38 @@ struct AyuGramSettingsTests {
         #endif
         print("AyuGram client preferences: persistence, bounds and privacy preservation passed")
         #endif
+        for primary in [Int64(1), Int64(2)] {
+            let secondary = 3 - primary
+            for allAccounts in [false, true] {
+                assert(AyuGramNotificationPolicy.allows(accountId: primary, primaryId: primary, allAccounts: allAccounts))
+                assert(AyuGramNotificationPolicy.allows(accountId: secondary, primaryId: primary, allAccounts: allAccounts) == allAccounts)
+                assert(AyuGramNotificationPolicy.allows(accountId: primary, primaryId: nil, allAccounts: allAccounts) == allAccounts)
+            }
+        }
+        print("AyuGram notifications: account switching, unknown primary and All Accounts passed")
         let ghostStore = AyuGramSettings(defaults: defaults)
         ghostStore.update { $0.ghostMode = true }
+        let legacyPrivacy = try! JSONDecoder().decode(AyuGramPrivacySettings.self, from: Data(#"{"ghostMode":true}"#.utf8))
+        assert(legacyPrivacy.suppressRecording && legacyPrivacy.suppressUploading && legacyPrivacy.suppressStoryViews)
+        for mask in 0 ..< 64 {
+            var exception = AyuGramGhostException()
+            exception.hideRead = mask & 1 != 0
+            exception.hideOnline = mask & 2 != 0
+            exception.hideTyping = mask & 4 != 0
+            exception.hideRecording = mask & 8 != 0
+            exception.hideUploading = mask & 16 != 0
+            exception.hideStories = mask & 32 != 0
+            let effective = ghostStore.storedSnapshot.applying(exception)
+            assert(effective.suppressRead == exception.hideRead)
+            assert(effective.suppressOnline == exception.hideOnline)
+            assert(effective.suppressTyping == exception.hideTyping)
+            assert(effective.suppressRecording == exception.hideRecording)
+            assert(effective.suppressUploading == exception.hideUploading)
+            assert(effective.suppressStoryViews == exception.hideStories)
+            assert(effective.ghostMode == (mask & 7 == 7))
+            let encoded = try! JSONEncoder().encode(effective)
+            assert(!String(decoding: encoded, as: UTF8.self).contains("hasResolvedException"))
+        }
         ghostStore.updateGhostExceptions { $0[42] = AyuGramGhostException() }
         assert(ghostStore.snapshot.suppressRead && ghostStore.snapshot.suppressTyping)
         ghostStore.enterGhostChat(peerId: 42)
@@ -132,6 +162,16 @@ struct AyuGramSettingsTests {
         assert(!ghostStore.snapshot.suppressRead && ghostStore.snapshot.suppressTyping, "Per chat switches are honoured")
         ghostStore.leaveGhostChat(peerId: 42)
         assert(AyuGramSettings(defaults: defaults).ghostExceptions[42]?.hideTyping == true, "Exceptions persist")
+        ghostStore.update { $0.ghostMode = false }
+        ghostStore.enterGhostChat(peerId: 42)
+        ghostStore.openWithGhostMode()
+        ghostStore.openWithGhostMode()
+        assert(ghostStore.snapshot.suppressOnline && ghostStore.snapshot.suppressRead && ghostStore.snapshot.suppressTyping)
+        assert(AyuGramSettings(defaults: defaults).storedSnapshot.ghostMode, "The shortcut enables Ghost Mode rather than toggling it")
+        ghostStore.leaveGhostChat(peerId: 42)
+        ghostStore.enterGhostChat(peerId: 42)
+        assert(!ghostStore.snapshot.suppressOnline && !ghostStore.snapshot.suppressRead, "Revisiting the chat restores its exception")
+        ghostStore.leaveGhostChat(peerId: 42)
         print("AyuGram ghost exceptions: per chat overrides apply only while the chat is open")
         print("AyuGram settings: persistence, Ghost Mode, concurrency and observer tests passed")
     }

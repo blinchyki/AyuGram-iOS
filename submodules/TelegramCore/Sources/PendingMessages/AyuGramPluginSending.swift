@@ -65,7 +65,7 @@ public func ayuGramPluginTextEntities(_ entities: [AyuGramPluginEntity], text: S
     return result
 }
 
-func ayuApplyPluginSendHooks(peerId: PeerId, messages: [(Bool, EnqueueMessage)]) -> [(Bool, EnqueueMessage)] {
+func ayuApplyPluginSendHooks(accountPeerId: PeerId, peerId: PeerId, messages: [(Bool, EnqueueMessage)]) -> [(Bool, EnqueueMessage)] {
     guard let hook = AyuGramPluginHooks.beforeSend, peerId.namespace != Namespaces.Peer.SecretChat else {
         return messages
     }
@@ -77,10 +77,10 @@ func ayuApplyPluginSendHooks(peerId: PeerId, messages: [(Bool, EnqueueMessage)])
         }
         let updated: String
         var entities: [AyuGramPluginEntity]?
-        switch hook(peerId.toInt64(), text) {
+        switch hook(accountPeerId.toInt64(), peerId.toInt64(), text) {
         case .keep:
             result.append((transformed, message))
-            AyuGramPluginHooks.didSend?(peerId.toInt64(), text)
+            AyuGramPluginHooks.didSend?(accountPeerId.toInt64(), peerId.toInt64(), text)
             continue
         case .cancel:
             continue
@@ -92,7 +92,7 @@ func ayuApplyPluginSendHooks(peerId: PeerId, messages: [(Bool, EnqueueMessage)])
         }
         if updated == text && entities == nil {
             result.append((transformed, message))
-            AyuGramPluginHooks.didSend?(peerId.toInt64(), text)
+            AyuGramPluginHooks.didSend?(accountPeerId.toInt64(), peerId.toInt64(), text)
             continue
         }
         if updated.isEmpty && mediaReference == nil {
@@ -106,7 +106,7 @@ func ayuApplyPluginSendHooks(peerId: PeerId, messages: [(Bool, EnqueueMessage)])
             }
         }
         result.append((transformed, .message(text: updated, attributes: cleaned, inlineStickers: inlineStickers, mediaReference: mediaReference, threadId: threadId, replyToMessageId: replyToMessageId, replyToStoryId: replyToStoryId, localGroupingKey: localGroupingKey, correlationId: correlationId, bubbleUpEmojiOrStickersets: bubbleUpEmojiOrStickersets)))
-        AyuGramPluginHooks.didSend?(peerId.toInt64(), updated)
+        AyuGramPluginHooks.didSend?(accountPeerId.toInt64(), peerId.toInt64(), updated)
     }
     return result
 }

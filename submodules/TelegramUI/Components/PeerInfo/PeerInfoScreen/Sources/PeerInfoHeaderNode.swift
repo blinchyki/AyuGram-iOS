@@ -166,6 +166,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     }()
     private var ayuBubblesHaloView: AyuGramProfileBubblesHaloView?
     private var ayuMediaView: AyuGramProfileMediaView?
+    private var ayuAvatarBlurView: AyuGramProfileAvatarBlurView?
     let ayuBackdropView: UIView = {
         let view = UIView()
         view.isUserInteractionEnabled = false
@@ -757,7 +758,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 return
             }
             let designer = AyuGramProfileDesigner.shared
-            if self.ayuDesignerPeerId != nil || (designer.activePeerId != nil && !self.isSettings) {
+            if self.ayuDesignerPeerId != nil || (self.isMyProfile && !self.isSettings && designer.isActive(peerId: ayuGramRawPeerId(self.context.account.peerId))) {
                 self.requestUpdateLayout?(false)
             }
         })
@@ -1001,7 +1002,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             }
             return AyuGramProfileRelay.shared.localListMedia(rawId: ayuGramRawPeerId(peer.id)) != nil
         } == true
-        let ayuHasCustomBackground = ayuBackgroundMedia != nil || ayuListBackdropAvailable
+        let ayuUsesAvatarBlur = ayuStyle?.usesAvatarBlur == true
+        let ayuHasCustomBackground = ayuUsesAvatarBlur || ayuBackgroundMedia != nil || ayuListBackdropAvailable
         let ayuHidesRealGifts = peer.flatMap { ayuGramProfileHidesRealGifts(entry: ayuEntry, peerId: $0.id, accountPeerId: self.context.account.peerId) } ?? false
         if ayuHasCustomBackground {
             hasBackground = true
@@ -2973,7 +2975,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         }
         
         let ayuBannerContentFrame = CGRect(origin: CGPoint(x: 0.0, y: bannerFrame.height - backgroundCoverSize.height), size: CGSize(width: bannerFrame.width, height: backgroundCoverSize.height))
-        let ayuListMode = ayuStyle?.list ?? .none
+        let ayuListMode = ayuStyle?.effectiveListMode ?? .none
         let ayuExtends = ayuListMode == .extend && ayuBackgroundMedia != nil
         var ayuBackdropMedia: AyuGramProfileLocalMedia?
         if ayuExtends {
@@ -3059,6 +3061,29 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         }
         if let backgroundCoverView = self.backgroundCover.view {
             backgroundCoverView.alpha = ayuExtends ? 0.0 : 1.0
+        }
+        if ayuUsesAvatarBlur, let peer {
+            let view: AyuGramProfileAvatarBlurView
+            if let current = self.ayuAvatarBlurView {
+                view = current
+            } else {
+                view = AyuGramProfileAvatarBlurView(frame: ayuBannerContentFrame)
+                self.ayuAvatarBlurView = view
+                if let backgroundCoverView = self.backgroundCover.view, backgroundCoverView.superview === self.backgroundBannerView {
+                    self.backgroundBannerView.insertSubview(view, aboveSubview: backgroundCoverView)
+                } else {
+                    self.backgroundBannerView.addSubview(view)
+                }
+            }
+            view.update(context: self.context, peer: peer, theme: presentationData.theme)
+            if additive {
+                transition.updateFrameAdditive(view: view, frame: ayuBannerContentFrame)
+            } else {
+                transition.updateFrame(view: view, frame: ayuBannerContentFrame)
+            }
+        } else if let view = self.ayuAvatarBlurView {
+            self.ayuAvatarBlurView = nil
+            view.removeFromSuperview()
         }
         if let ayuBackgroundMedia, !ayuExtends {
             let mediaView: AyuGramProfileMediaView
@@ -3199,7 +3224,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         
         self.ayuMediaView?.dimAlpha = ayuBubblesActive ? 0.22 : 0.0
         
-        if ayuBubblesActive && ayuBackgroundMedia == nil {
+        if ayuBubblesActive && ayuBackgroundMedia == nil && !ayuUsesAvatarBlur {
             let haloView: AyuGramProfileBubblesHaloView
             if let current = self.ayuBubblesHaloView {
                 haloView = current
@@ -3736,7 +3761,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         }
         let rawId = ayuGramRawPeerId(peer.id)
         let designer = AyuGramProfileDesigner.shared
-        let designing = !self.isSettings && designer.isActive(peerId: rawId)
+        let designing = self.isMyProfile && !self.isSettings && peer.id == self.context.account.peerId && designer.isActive(peerId: rawId)
         self.ayuDesignerPeerId = designing ? rawId : nil
         self.ayuDesignerWidth = width
         self.ayuDesignerAccent = accent

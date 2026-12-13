@@ -2,8 +2,13 @@ import Foundation
 import CryptoKit
 
 public final class AyuGramHiddenChats {
-    public static let shared = AyuGramHiddenChats()
+    public static let shared = AyuGramHiddenChats(defaults: .standard)
     public static let didChangeNotification = Notification.Name("AyuGramHiddenChatsDidChange")
+
+    public enum Destination {
+        case revealed(String)
+        case phrase(String)
+    }
 
     public struct PhraseInfo: Equatable {
         public let id: String
@@ -25,13 +30,15 @@ public final class AyuGramHiddenChats {
     }
 
     private let key = "ayugram.hiddenchats.v1"
+    private let defaults: UserDefaults
     private let lock = NSLock()
     private var storage: Storage
     private var revealed: Set<String> = []
     private var hiddenCache: Set<Int64> = []
 
-    private init() {
-        if let data = UserDefaults.standard.data(forKey: self.key), let decoded = try? JSONDecoder().decode(Storage.self, from: data) {
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+        if let data = defaults.data(forKey: self.key), let decoded = try? JSONDecoder().decode(Storage.self, from: data) {
             self.storage = decoded
         } else {
             self.storage = Storage(phrases: [], mutedBefore: [:])
@@ -53,7 +60,7 @@ public final class AyuGramHiddenChats {
     private func commit(persist: Bool) {
         self.hiddenCache = self.computeHidden()
         if persist, let data = try? JSONEncoder().encode(self.storage) {
-            UserDefaults.standard.set(data, forKey: self.key)
+            self.defaults.set(data, forKey: self.key)
         }
     }
 
@@ -85,6 +92,7 @@ public final class AyuGramHiddenChats {
     }
 
     private func matchLocked(_ normalized: String) -> String? {
+        guard normalized.count >= AyuGramHiddenChats.minimumPhraseLength else { return nil }
         for phrase in self.storage.phrases {
             if AyuGramHiddenChats.digest(salt: phrase.salt, phrase: normalized) == phrase.hash {
                 return phrase.id
@@ -145,33 +153,30 @@ public final class AyuGramHiddenChats {
         return id
     }
 
-    public func removePhrase(id: String) -> [Int64] {
+    public func removePhrase(matching text: String) -> [Int64]? {
+        let normalized = AyuGramHiddenChats.normalize(text)
         self.lock.lock()
-        guard let index = self.storage.phrases.firstIndex(where: { $0.id == id }) else {
+        guard let id = self.matchLocked(normalized),
+              let index = self.storage.phrases.firstIndex(where: { $0.id == id }) else {
             self.lock.unlock()
-            return []
+            return nil
         }
-        let peers = self.storage.phrases[index].peers
-        self.storage.phrases.remove(at: index)
+        let peers = self.storage.phrases.remove(at: index).peers
+        let toUnmute = peers.filter { self.storage.mutedBefore.removeValue(forKey: "\($0)") == false }
         self.revealed.remove(id)
         self.commit(persist: true)
         self.lock.unlock()
         self.notify()
-        return peers
+        return toUnmute
     }
 
-    public func match(_ text: String) -> String? {
+    public func reveal(matching text: String) -> Bool {
         let normalized = AyuGramHiddenChats.normalize(text)
-        guard normalized.count >= AyuGramHiddenChats.minimumPhraseLength else {
-            return nil
+        self.lock.lock()
+        guard let id = self.matchLocked(normalized) else {
+            self.lock.unlock()
+            return false
         }
-        self.lock.lock()
-        defer { self.lock.unlock() }
-        return self.matchLocked(normalized)
-    }
-
-    public func reveal(id: String) {
-        self.lock.lock()
         let inserted = self.revealed.insert(id).inserted
         if inserted {
             self.commit(persist: false)
@@ -180,6 +185,7 @@ public final class AyuGramHiddenChats {
         if inserted {
             self.notify()
         }
+        return true
     }
 
     public func concealAll() {
@@ -195,34 +201,42 @@ public final class AyuGramHiddenChats {
         }
     }
 
-    public func hide(peerId: Int64, phraseId: String, wasMuted: Bool) {
+    public func hide(peerId: Int64, under destination: Destination, wasMuted: Bool) -> Bool {
         self.lock.lock()
-        for index in self.storage.phrases.indices {
-            self.storage.phrases[index].peers.removeAll(where: { $0 == peerId })
+        let target: String?
+        switch destination {
+        case let .revealed(id):
+            target = self.revealed.contains(id) ? id : nil
+        case let .phrase(text):
+            target = self.matchLocked(AyuGramHiddenChats.normalize(text))
         }
-        if let index = self.storage.phrases.firstIndex(where: { $0.id == phraseId }) {
-            self.storage.phrases[index].peers.append(peerId)
-            self.storage.mutedBefore["\(peerId)"] = wasMuted
+        guard let phraseId = target, let index = self.storage.phrases.firstIndex(where: { $0.id == phraseId }),
+              !self.storage.phrases.contains(where: { $0.peers.contains(peerId) }) else {
+            self.lock.unlock()
+            return false
         }
+        self.storage.phrases[index].peers.append(peerId)
+        self.storage.mutedBefore["\(peerId)"] = wasMuted
+        self.revealed.remove(phraseId)
         self.commit(persist: true)
         self.lock.unlock()
         self.notify()
+        return true
     }
 
     public func unhide(peerId: Int64) -> Bool? {
         self.lock.lock()
-        var found = false
-        for index in self.storage.phrases.indices {
-            if self.storage.phrases[index].peers.contains(peerId) {
-                self.storage.phrases[index].peers.removeAll(where: { $0 == peerId })
-                found = true
-            }
+        guard let index = self.storage.phrases.firstIndex(where: { $0.peers.contains(peerId) }),
+              self.revealed.contains(self.storage.phrases[index].id) else {
+            self.lock.unlock()
+            return nil
         }
+        self.storage.phrases[index].peers.removeAll(where: { $0 == peerId })
         let wasMuted = self.storage.mutedBefore.removeValue(forKey: "\(peerId)")
         self.commit(persist: true)
         self.lock.unlock()
         self.notify()
-        return found ? (wasMuted ?? false) : nil
+        return wasMuted ?? true
     }
 
     public func wasMutedBefore(peerId: Int64) -> Bool {

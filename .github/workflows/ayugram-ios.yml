@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       variant:
-        description: 'Versions to build (Standard from the selected branch, Custom from its custom branch)'
+        description: 'Build Standard and/or Custom (standard/custom use their own branches, other branches use <branch> and <branch>-custom)'
         type: choice
         options: [custom, both, standard]
         default: custom
@@ -39,9 +39,7 @@ jobs:
       - name: Checkout source with submodules
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          # Run from standard: Standard builds standard and Custom builds custom. Run from another
-          # branch: Standard builds it and Custom builds <branch>-custom.
-          ref: ${{ matrix.variant == 'custom' && (github.ref_name == 'standard' && 'custom' || format('{0}-custom', github.ref_name)) || github.ref_name }}
+          ref: ${{ (github.ref_name == 'standard' || github.ref_name == 'custom') && matrix.variant || matrix.variant == 'custom' && format('{0}-custom', github.ref_name) || github.ref_name }}
           submodules: recursive
           fetch-depth: 1
           persist-credentials: false
@@ -49,7 +47,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
-          python-version: '3.10'
+          python-version: '3.12'
 
       - name: Check CI helpers
         run: python -m unittest discover -s ci/tests -p 'test_*.py' -v
@@ -64,7 +62,10 @@ jobs:
             find /Applications -maxdepth 1 -name 'Xcode*.app' -print
             exit 1
           fi
-          sudo xcode-select --switch "$DEVELOPER_DIR"
+          if [[ "${{ runner.environment }}" == "github-hosted" ]]; then
+            sudo xcode-select --switch "$DEVELOPER_DIR"
+          fi
+          export DEVELOPER_DIR
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
@@ -73,6 +74,7 @@ jobs:
       # The xcode-27 image ships other Xcodes, simulator runtimes and SDKs the build never uses.
       # Without the space, the runner died about an hour into the Telegram 13.1 build, logs and all.
       - name: Free disk space
+        if: ${{ runner.environment == 'github-hosted' && runner.os == 'macOS' }}
         run: |
           set -uo pipefail
           df -h /
@@ -117,6 +119,10 @@ jobs:
           fi
           ccache --version
 
+      - name: Check AyuGram regressions
+        if: ${{ matrix.variant == 'custom' }}
+        run: python ci/ayugram_regressions.py
+
       - name: Restore Bazel cache
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
@@ -128,18 +134,16 @@ jobs:
 
       - name: Check and build
         env:
-          AYUGRAM_BAZEL_CACHE: /Users/runner/telegram-bazel-cache
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APP_BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
           AYUGRAM_VARIANT: ${{ matrix.variant }}
           AYUGRAM_CONFIGURATION: ${{ inputs.configuration }}
-        run: python -u ci/ayugram_ci.py --source . --ci ci --output artifacts
+        run: AYUGRAM_BAZEL_CACHE="$HOME/telegram-bazel-cache" python -u ci/ayugram_ci.py --source . --ci ci --output artifacts
 
-      # Both variants share one cache; Standard saves it, even after a failed build, so the next run reuses every target that compiled.
       - name: Save Bazel cache
-        if: ${{ always() && matrix.variant == 'standard' }}
+        if: ${{ always() && (matrix.variant == 'standard' || inputs.variant == 'custom') }}
         continue-on-error: true
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
@@ -147,25 +151,21 @@ jobs:
           key: bazel-${{ github.ref_name }}-${{ github.run_id }}
 
       - name: Read build number
-        if: ${{ always() }}
         id: manifest
         run: |
-          if [[ -f artifacts/build-manifest.json ]]; then
-            BUILD_NUMBER="$(python -c 'import json; print(json.load(open("artifacts/build-manifest.json"))["build_number"])')"
-          else
-            BUILD_NUMBER="$GITHUB_RUN_NUMBER"
-          fi
+          set -euo pipefail
+          BUILD_NUMBER="$(python -c 'import json; print(json.load(open("artifacts/build-manifest.json"))["build_number"])')"
+          test -s "artifacts/AyuGram-${{ matrix.variant }}-unsigned.ipa"
           echo "build_number=$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
 
       - name: Save build artifact
-        if: ${{ always() }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: ayugram-${{ matrix.variant }}-${{ steps.manifest.outputs.build_number }}
           path: |
-            artifacts/*.ipa
+            artifacts/AyuGram-${{ matrix.variant }}-unsigned.ipa
             artifacts/build-manifest.json
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 3
 
       - name: Remove generated credential files

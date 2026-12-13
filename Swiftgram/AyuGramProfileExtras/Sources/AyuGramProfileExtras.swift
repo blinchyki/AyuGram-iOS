@@ -80,12 +80,12 @@ public func ayuGramFakeStarGift(_ gift: StarGift.UniqueGift, pinned: Bool) -> Pr
     )
 }
 
-public func ayuGramProfileEntrySignal(peerId: EnginePeer.Id) -> Signal<AyuGramProfileEntry?, NoError> {
+public func ayuGramProfileEntrySignal(peerId: EnginePeer.Id, includeMediaChanges: Bool = false) -> Signal<AyuGramProfileEntry?, NoError> {
     guard ayuGramProfileExtrasSupported(peerId) else {
         return .single(nil)
     }
     let rawId = ayuGramRawPeerId(peerId)
-    return Signal<AyuGramProfileEntry?, NoError> { subscriber in
+    let signal = Signal<AyuGramProfileEntry?, NoError> { subscriber in
         subscriber.putNext(AyuGramProfileRelay.shared.observe(rawId: rawId))
         let observer = NotificationCenter.default.addObserver(forName: AyuGramProfileRelay.didChange, object: nil, queue: .main, using: { notification in
             guard let ids = notification.userInfo?["peerIds"] as? [Int64], ids.contains(rawId) else {
@@ -97,7 +97,10 @@ public func ayuGramProfileEntrySignal(peerId: EnginePeer.Id) -> Signal<AyuGramPr
             NotificationCenter.default.removeObserver(observer)
         }
     }
-    |> distinctUntilChanged
+    if includeMediaChanges {
+        return signal
+    }
+    return signal |> distinctUntilChanged
 }
 
 public final class AyuGramFakeNftResolver {

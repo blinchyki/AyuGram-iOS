@@ -125,6 +125,7 @@ final class ProfileHeaderView: UIView {
         var levelBaseScale: CGFloat = 1.0
         var pillCenters: [ObjectIdentifier: CGPoint] = [:]
         var serverCenter: CGPoint?
+        var serverTextWidth: CGFloat = 0.0
     }
     private var rest = Rest()
     /// The last pass left every view it moves at its rest place (`profileHeaderIsAtRest`: no scroll, no stretch, no
@@ -848,6 +849,7 @@ final class ProfileHeaderView: UIView {
             let serverFrame = CGRect(x: bandMinX + 24.0, y: serverCenterY - 10.0, width: max(0.0, bandWidth - 48.0), height: 20.0)
             self.rest.serverCenter = CGPoint(x: serverFrame.midX, y: serverFrame.midY)
             self.ayuServerLabel.text = serverText
+            self.rest.serverTextWidth = min(serverFrame.width, ceil(self.ayuServerLabel.intrinsicContentSize.width))
             self.ayuServerLabel.accessibilityLabel = serverText
             self.ayuServerLabel.textColor = colors.status
             self.ayuServerLabel.isHidden = false
@@ -1225,6 +1227,44 @@ final class ProfileHeaderView: UIView {
             writer.center(self.ayuServerLabel, CGPoint(x: center.x + serverDesign.offset.x, y: center.y + childScroll + serverDesign.offset.y))
             writer.transform(self.ayuServerLabel, CGAffineTransform(scaleX: titles.statusScale * serverDesign.scale, y: titles.statusScale * serverDesign.scale))
             writer.alpha(self.ayuServerLabel, titles.pillsAlpha * searchAlpha * serverDesign.alpha)
+        }
+    }
+
+    func ayuFitDesignText(_ poses: inout [String: AyuDesignPose], factor: CGFloat, expanded: (String) -> AyuDesignPose) {
+        guard factor > 0.0, let avatarDesign = poses["avatar"], avatarDesign.offset.x != 0.0, let geometry = self.restGeometry else {
+            return
+        }
+        let avatarPose = expanded("avatar")
+        guard avatarPose.alpha > 0.01, abs(avatarPose.offset.x) > self.rest.avatarFrame.width * 0.25 else {
+            return
+        }
+        let avatar = self.rest.avatarFrame
+        let side = avatar.width * avatarPose.scale
+        let visibleAvatar = CGRect(x: avatar.midX + avatarPose.offset.x - side / 2.0, y: avatar.midY + avatarPose.offset.y - side / 2.0, width: side, height: side)
+        let band = CGRect(x: geometry.bandMinX + 8.0, y: 0.0, width: max(0.0, geometry.bandWidth - 16.0), height: self.bounds.height)
+
+        func fit(_ key: String, _ rect: CGRect, anchorX: CGFloat) {
+            let desired = expanded(key)
+            guard desired.alpha > 0.01, let fitted = AyuProfileCardLayout.fittedLine(rect, anchorX: anchorX, offset: desired.offset, scale: desired.scale, avatar: visibleAvatar, band: band) else {
+                return
+            }
+            var pose = poses[key] ?? .identity
+            pose.offset.x += (fitted.x - desired.offset.x) * factor
+            pose.scale += (fitted.scale - desired.scale) * factor
+            poses[key] = pose
+        }
+        var name = self.rest.nameFrame
+        for view in [self.verificationMark.view, self.statusMark.view, self.badge.view, self.ayuBadgeView] {
+            if let view, let center = self.rest.markCenters[ObjectIdentifier(view)] {
+                name = name.union(CGRect(x: center.x - view.bounds.width / 2.0, y: center.y - view.bounds.height / 2.0, width: view.bounds.width, height: view.bounds.height))
+            }
+        }
+        fit("title", name, anchorX: self.rest.nameFrame.midX)
+        let status = self.rest.statusFrame.union(geometry.header.levelFrame ?? .null).union(geometry.header.statusBadgeFrame ?? .null)
+        fit("status", status, anchorX: self.rest.statusFrame.midX)
+        if let center = self.rest.serverCenter {
+            let width = self.rest.serverTextWidth
+            fit("server", CGRect(x: center.x - width / 2.0, y: center.y - 10.0, width: width, height: 20.0), anchorX: center.x)
         }
     }
 

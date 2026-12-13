@@ -67,7 +67,7 @@
       } catch (e) {}
     }
     B.runPythonSource("import _ayu\n_ayu.boot()\n", { id: "__ayu_boot__" });
-    return py() ? "ok" : "failed";
+    return py() && text(invoke("boot_status", [])) === "ok" ? "ok" : "failed";
   };
   g.__ayuPyCacheSnapshot = function (knownJSON) {
     var known = {};

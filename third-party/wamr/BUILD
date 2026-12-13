@@ -1,4 +1,4 @@
-# WAMR 2.4.5 (Apache-2.0), interpreter-only configuration.
+# WAMR 2.4.6 (Apache-2.0), interpreter-only configuration.
 # iOS-safe: no JIT/AOT, no signal handlers (HW bound check disabled).
 # Sources are vendored verbatim; configuration happens here via defines only.
 

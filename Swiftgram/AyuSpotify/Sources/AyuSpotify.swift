@@ -442,7 +442,9 @@ public final class AyuSpotify {
         self.isActive = true
         self.remoteReconnectAttempted = false
         if self.isAppleMusicEnabled && MPMediaLibrary.authorizationStatus() == .authorized {
-            self.refreshAppleMusic()
+            self.activateAppleMusic()
+        } else if !self.appleMusicObservers.isEmpty || self.appleMusicState != nil {
+            self.stopAppleMusic()
         }
         guard self.isEnabled, !self.clientId.isEmpty, self.hasSession else {
             return
@@ -452,6 +454,7 @@ public final class AyuSpotify {
 
     private func applicationWillResignActive() {
         self.isActive = false
+        self.stopAppleMusicTimer()
         self.pollTimer?.invalidate()
         self.pollTimer = nil
         if self.isRemoteConnected {
@@ -1381,8 +1384,12 @@ public final class AyuSpotify {
             self.stopAppleMusic()
             return
         }
-        let player = MPMusicPlayerController.systemMusicPlayer
+        self.activateAppleMusic()
+    }
+
+    private func activateAppleMusic() {
         if self.appleMusicObservers.isEmpty {
+            let player = MPMusicPlayerController.systemMusicPlayer
             player.beginGeneratingPlaybackNotifications()
             let center = NotificationCenter.default
             for name in [Notification.Name.MPMusicPlayerControllerNowPlayingItemDidChange, Notification.Name.MPMusicPlayerControllerPlaybackStateDidChange] {
@@ -1391,7 +1398,7 @@ public final class AyuSpotify {
                 }))
             }
         }
-        if self.appleMusicTimer == nil {
+        if self.isActive && self.appleMusicTimer == nil {
             self.appleMusicTimer = Foundation.Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true, block: { [weak self] _ in
                 guard let self, self.isActive else {
                     return
@@ -1417,9 +1424,13 @@ public final class AyuSpotify {
         return (Int(time * 1000.0), player.playbackState == .playing)
     }
 
-    private func stopAppleMusic() {
+    private func stopAppleMusicTimer() {
         self.appleMusicTimer?.invalidate()
         self.appleMusicTimer = nil
+    }
+
+    private func stopAppleMusic() {
+        self.stopAppleMusicTimer()
         if !self.appleMusicObservers.isEmpty {
             for observer in self.appleMusicObservers {
                 NotificationCenter.default.removeObserver(observer)

@@ -23,12 +23,24 @@ public enum AyuGramFontOverride {
         return !self.state.family.isEmpty || !self.state.tweak.isDefault
     }
 
+    private static let fontCache: NSCache<NSString, UIFont> = {
+        let cache = NSCache<NSString, UIFont>()
+        cache.countLimit = 128
+        return cache
+    }()
+
     public static func font(size: CGFloat, weight: UIFont.Weight, italic: Bool = false) -> UIFont? {
         let state = self.state
         if state.family.isEmpty && state.tweak.isDefault {
             return nil
         }
-        return self.make(family: state.family, size: size, weight: weight, italic: italic, tweak: state.tweak)
+        let key = "\(size.bitPattern):\(weight.rawValue.bitPattern):\(italic)" as NSString
+        if let cached = self.fontCache.object(forKey: key) {
+            return cached
+        }
+        let font = self.make(family: state.family, size: size, weight: weight, italic: italic, tweak: state.tweak)
+        self.fontCache.setObject(font, forKey: key)
+        return font
     }
 
     private static let weightLadder: [UIFont.Weight] = [.ultraLight, .thin, .light, .regular, .medium, .semibold, .bold, .heavy, .black]

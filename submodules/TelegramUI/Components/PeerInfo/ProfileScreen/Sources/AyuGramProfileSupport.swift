@@ -2,6 +2,10 @@ import Foundation
 import UIKit
 import Display
 import TelegramCore
+import TelegramPresentationData
+import AccountContext
+import AvatarNode
+import SwiftSignalKit
 import SGSimpleSettings
 import AyuGramProfileExtras
 import SGStrings
@@ -82,6 +86,71 @@ func ayuProfileEffectiveEmojiStatus(user: TelegramUser, accountPeerId: EnginePee
         return nil
     }
     return user.emojiStatus
+}
+
+public final class AyuGramProfileAvatarBlurView: UIImageView {
+    private let imageDisposable = MetaDisposable()
+    private var imageKey: String?
+    private let shade = CAGradientLayer()
+    private let fade = CAGradientLayer()
+
+    public override init(frame: CGRect) {
+        super.init(frame: frame)
+        self.isUserInteractionEnabled = false
+        self.isAccessibilityElement = false
+        self.clipsToBounds = true
+        self.contentMode = .scaleAspectFill
+        self.shade.colors = [0.16, 0.0, 0.2, 0.15].map { UIColor(white: 0.0, alpha: $0).cgColor }
+        self.shade.locations = [0.0, 0.32, 0.65, 1.0]
+        self.layer.addSublayer(self.shade)
+        self.fade.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
+        self.fade.locations = [0.0, 0.86, 1.0]
+        self.layer.mask = self.fade
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        self.imageDisposable.dispose()
+    }
+
+    public override func layoutSubviews() {
+        super.layoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.shade.frame = self.bounds
+        self.fade.frame = self.bounds
+        CATransaction.commit()
+    }
+
+    public func update(context: AccountContext, peer: EnginePeer, theme: PresentationTheme) {
+        self.backgroundColor = theme.list.itemAccentColor.mixedWith(theme.list.blocksBackgroundColor, alpha: 0.55).mixedWith(.black, alpha: 0.55)
+        let representation = peer.smallProfileImage
+        let key = representation.map { "\(context.account.peerId.toInt64()):\(peer.id.toInt64()):\($0.resource.id.stringRepresentation)" }
+        guard self.imageKey != key else {
+            return
+        }
+        self.imageKey = key
+        self.image = nil
+        self.imageDisposable.set(nil)
+        guard let representation else {
+            return
+        }
+        let signal = peerAvatarCompleteImage(account: context.account, peer: peer, forceProvidedRepresentation: true, representation: representation, size: CGSize(width: 64.0, height: 64.0), round: false, drawLetters: false, blurred: true)
+        self.imageDisposable.set((signal
+        |> deliverOnMainQueue).startStrict(next: { [weak self] image in
+            guard let self, self.imageKey == key else {
+                return
+            }
+            self.image = image
+        }))
+    }
+}
+
+func ayuProfileHasCover(peerId: EnginePeer.Id) -> Bool {
+    return ayuProfileStyle(peerId: peerId)?.usesAvatarBlur == true || ayuProfileCoverMedia(peerId: peerId) != nil
 }
 
 func ayuProfileCoverMedia(peerId: EnginePeer.Id) -> AyuGramProfileLocalMedia? {

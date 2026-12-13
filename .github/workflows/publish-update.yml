@@ -29,6 +29,8 @@ concurrency:
 
 jobs:
   publish:
+    outputs:
+      ipa_sha256: ${{ steps.verified.outputs.ipa_sha256 }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -39,18 +41,21 @@ jobs:
           fetch-depth: 1
 
       - name: Write update.json
+        id: verified
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD: ${{ inputs.build }}
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          [[ "$BUILD" =~ ^[0-9]+$ ]] || { echo "::error::Build must be a number"; exit 1; }
+          [[ "$BUILD" =~ ^[1-9][0-9]{0,17}$ ]] || { echo "::error::Build must be a number"; exit 1; }
           [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]] || { echo "::error::Version must look like 13.0"; exit 1; }
           TAG="build-$BUILD"
-          ASSETS="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
-          NAME="AyuGram-custom-$BUILD.ipa"
-          grep -qx "$NAME" <<<"$ASSETS" || { echo "::error::$TAG has no $NAME"; exit 1; }
+          mkdir "$RUNNER_TEMP/ayu-publish"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.ipa' --pattern '*.integrity.json' --dir "$RUNNER_TEMP/ayu-publish"
+          IPA_SHA256="$(python3 ci/ayugram_attach.py publish)"
+          [[ "$IPA_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::No verified IPA digest"; exit 1; }
+          echo "ipa_sha256=$IPA_SHA256" >> "$GITHUB_OUTPUT"
           python3 - <<'PY'
           import json, os
           base = 'https://github.com/%s/releases/download/build-%s/' % (os.environ['GITHUB_REPOSITORY'], os.environ['BUILD'])
@@ -136,9 +141,12 @@ jobs:
           BUILD: ${{ inputs.build }}
           VERSION: ${{ inputs.version }}
           NOTES: ${{ inputs.notes }}
+          IPA_SHA256: ${{ needs.publish.outputs.ipa_sha256 }}
         run: |
           set -euo pipefail
           gh release download "build-$BUILD" --repo "$GITHUB_REPOSITORY" --pattern "AyuGram-custom-$BUILD.ipa" --dir ipa
+          [[ "$IPA_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Missing verified IPA digest"; exit 1; }
+          printf '%s  %s\n' "$IPA_SHA256" "ipa/AyuGram-custom-$BUILD.ipa" | sha256sum --check --strict -
           mkdir -p bot-data bot-temp
           bot-api/bin/telegram-bot-api --api-id="$API_ID" --api-hash="$API_HASH" --local \
             --http-port=8081 --dir="$PWD/bot-data" --temp-dir="$PWD/bot-temp" &

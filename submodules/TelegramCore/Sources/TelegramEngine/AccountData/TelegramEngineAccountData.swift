@@ -449,7 +449,7 @@ public extension TelegramEngine {
             return _internal_ayuRegisterWebPush(account: self.account, subscription: subscription)
         }
 
-        public func ayuUnregisterWebPush(subscription: String) -> Signal<Void, NoError> {
+        public func ayuUnregisterWebPush(subscription: String) -> Signal<String?, NoError> {
             return _internal_ayuUnregisterWebPush(account: self.account, subscription: subscription)
         }
     }

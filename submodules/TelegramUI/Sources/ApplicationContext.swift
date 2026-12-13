@@ -118,6 +118,7 @@ final class AuthorizedApplicationContext {
     private let loggedOutDisposable = MetaDisposable()
     private let inAppNotificationSettingsDisposable = MetaDisposable()
     private let notificationMessagesDisposable = MetaDisposable()
+    private let incomingSoundDisposable = MetaDisposable()
     private let termsOfServiceUpdatesDisposable = MetaDisposable()
     private let termsOfServiceProceedToBotDisposable = MetaDisposable()
     private let watchNavigateToMessageDisposable = MetaDisposable()
@@ -307,7 +308,7 @@ final class AuthorizedApplicationContext {
         }))
 
         let engine = context.engine
-        self.notificationMessagesDisposable.set((context.account.stateManager.notificationMessages
+        self.notificationMessagesDisposable.set((context.account.stateManager.notificationMessagesWithSound
         |> mapToSignal { messageList in
             return engine.data.get(EngineDataMap(
                 messageList.compactMap { item -> TelegramEngine.EngineData.Item.Messages.ChatListIndex? in
@@ -336,7 +337,7 @@ final class AuthorizedApplicationContext {
                 return
             }
 
-            if let strongSelf = self, let (messages, _, notify, threadData) = messageList.last, let firstMessage = messages.first {
+            if let strongSelf = self, let (messages, _, notify, threadData, sound, displayContents) = messageList.last, let firstMessage = messages.first {
                 if UIApplication.shared.applicationState == .active {
                     let chatLocation: NavigateToChatControllerParams.Location
                     if let _ = threadData, let threadId = firstMessage.threadId {
@@ -386,7 +387,7 @@ final class AuthorizedApplicationContext {
                                 return
                             }
                             
-                            guard !locked else {
+                            guard !locked, sgNotificationOverride(message: firstMessage) != .disabled else {
                                 return
                             }
                             let isMuted = sgNotificationOverride(message: firstMessage) == .silenced || firstMessage.attributes.contains(where: { attribute in
@@ -396,11 +397,11 @@ final class AuthorizedApplicationContext {
                                     return false
                                 }
                             })
-                            if !isMuted {
+                            if notify && !isMuted {
                                 if firstMessage.id.peerId == context.account.peerId, !firstMessage.flags.contains(.WasScheduled) {
                                 } else {
-                                    if inAppNotificationSettings.playSounds {
-                                        serviceSoundManager.playIncomingMessageSound()
+                                    if inAppNotificationSettings.playSounds && sound != .none {
+                                        strongSelf.playIncomingSound(sound, lock: appLockContext)
                                     }
                                     if inAppNotificationSettings.vibrate {
                                         serviceSoundManager.playVibrationSound()
@@ -433,7 +434,7 @@ final class AuthorizedApplicationContext {
                                 }
                             }
                             
-                            if inAppNotificationSettings.displayPreviews {
+                            if inAppNotificationSettings.displayPreviews && displayContents {
                                 let presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
                                 strongSelf.notificationController.enqueue(ChatMessageNotificationItem(context: strongSelf.context, strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, nameDisplayOrder: presentationData.nameDisplayOrder, messages: messages, threadData: threadData, tapAction: {
                                     if let strongSelf = self {
@@ -877,6 +878,29 @@ final class AuthorizedApplicationContext {
         }
     }
     
+    private func playIncomingSound(_ sound: PeerMessageSound, lock: AppLockContextImpl) {
+        let context = self.context
+        self.incomingSoundDisposable.set((AyuGramNotificationSound.resolve(account: context.account, sound: sound)
+        |> mapToSignal { resolved -> Signal<AyuGramNotificationSound, NoError> in
+            return combineLatest(context.sharedContext.activeAccountContexts, lock.isCurrentlyLocked)
+            |> take(1)
+            |> map { accounts, locked in
+                return !locked && accounts.primary?.account.id == context.account.id ? resolved : .silent
+            }
+        }
+        |> deliverOnMainQueue).startStrict(next: { resolved in
+            guard UIApplication.shared.applicationState == .active, context.sharedContext.currentInAppNotificationSettings.with({ $0.playSounds }) else { return }
+            switch resolved {
+            case .silent:
+                break
+            case .system:
+                serviceSoundManager.playIncomingMessageSound()
+            case let .file(url):
+                serviceSoundManager.playIncomingMessageSound(url: url)
+            }
+        }))
+    }
+
     deinit {
         self.context.account.postbox.clearCaches()
         self.showNewsTabDisposable?.dispose()
@@ -888,6 +912,7 @@ final class AuthorizedApplicationContext {
         self.loggedOutDisposable.dispose()
         self.inAppNotificationSettingsDisposable.dispose()
         self.notificationMessagesDisposable.dispose()
+        self.incomingSoundDisposable.dispose()
         self.termsOfServiceUpdatesDisposable.dispose()
         self.passcodeLockDisposable.dispose()
         self.passcodeStatusDisposable.dispose()

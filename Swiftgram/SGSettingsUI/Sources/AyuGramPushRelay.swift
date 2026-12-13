@@ -7,27 +7,23 @@ import Postbox
 import TelegramCore
 import AccountContext
 import TelegramPresentationData
+import TelegramUIPreferences
 import PresentationDataUtils
 import PromptUI
 import SGSimpleSettings
 import SGStrings
 
-/// Notifications for a sideloaded AyuGram. Telegram holds no APNs key for this app, so instead
-/// every logged-in account registers a Telegram Web Push subscription whose endpoint is the
-/// AyuGram push relay (`push-relay/worker.js`). The endpoint carries this device's subscription
-/// keys and the Bark key; the relay decrypts each push and hands it to the Bark app.
 enum AyuGramPushRelay {
     static let baseURL = "https://relay.mapixdev.com"
 
     static let barkAppStoreURL = URL(string: "https://apps.apple.com/app/id1403753865")!
 
     private static let barkKeyDefaultsKey = "ayuGram.pushRelay.barkKey"
-    /// Set once the "Fix notifications" dialog has been shown.
     private static let keysDefaultsKey = "ayuGram.pushRelay.keys"
-    /// The subscription last registered, so changing the key unsubscribes the old one.
     private static let subscriptionDefaultsKey = "ayuGram.pushRelay.subscription"
 
     static var barkKey: String? {
+        guard !UserDefaults.standard.bool(forKey: disablePendingKey) else { return nil }
         return UserDefaults.standard.string(forKey: barkKeyDefaultsKey)
     }
 
@@ -114,68 +110,171 @@ enum AyuGramPushRelay {
         }
     }
 
-    /// Saves the Bark key ("" turns notifications off) and subscribes every logged-in account.
-    /// Completes with Telegram's error, if any.
+    private struct Target: Equatable {
+        let engine: TelegramEngine
+        let allowed: Bool
+
+        static func == (lhs: Target, rhs: Target) -> Bool {
+            return lhs.engine.account === rhs.engine.account && lhs.allowed == rhs.allowed
+        }
+
+        var id: String { String(self.engine.account.id.int64) }
+    }
+
+    private struct RegistrationResult {
+        let id: String
+        let removed: String?
+        let error: String?
+    }
+
+    private static let registrationsKey = "ayuGram.pushRelay.registrations"
+    private static let disablePendingKey = "ayuGram.pushRelay.disablePending"
+    private static let scopeDisposable = MetaDisposable()
+    private static var targets: [Target]?
+    private static var updating = false
+    private static var pendingUpdate = false
+    private static var needsRetry = false
+    private static var requestedKey: String?
+    private static var applyCompletion: ((String?) -> Void)?
+
     static func apply(context: AccountContext, barkKey: String, completion: @escaping (String?) -> Void) {
-        let previous = UserDefaults.standard.string(forKey: subscriptionDefaultsKey)
-        let previousKey = UserDefaults.standard.string(forKey: barkKeyDefaultsKey)
-        let current = barkKey.isEmpty ? nil : subscription(barkKey: barkKey)
-        if barkKey.isEmpty {
-            UserDefaults.standard.removeObject(forKey: barkKeyDefaultsKey)
-            UserDefaults.standard.removeObject(forKey: subscriptionDefaultsKey)
-        } else {
-            UserDefaults.standard.set(barkKey, forKey: barkKeyDefaultsKey)
-            UserDefaults.standard.set(current, forKey: subscriptionDefaultsKey)
+        guard applyCompletion == nil else {
+            completion("UPDATE_IN_PROGRESS")
+            return
         }
-        let _ = (engines(context: context)
-        |> mapToSignal { engines -> Signal<String?, NoError> in
-            if engines.isEmpty {
-                return .single(nil)
-            }
-            var requests: [Signal<String?, NoError>] = []
-            for engine in engines {
-                let account = engine.account.peerId
-                var stale: [String] = []
-                if let previous {
-                    stale.append(previous)
-                }
-                if let previousKey, !previousKey.isEmpty, previousKey != barkKey {
-                    stale.append(subscription(barkKey: previousKey, account: account))
-                }
-                if current != nil {
-                    stale.append(subscription(barkKey: barkKey))
-                }
-                var request: Signal<String?, NoError> = .single(nil)
-                for old in Set(stale) {
-                    request = request
-                    |> take(1)
-                    |> mapToSignal { _ -> Signal<String?, NoError> in
-                        return engine.accountData.ayuUnregisterWebPush(subscription: old)
-                        |> map { _ -> String? in
-                            return nil
-                        }
-                        |> take(1)
-                    }
-                }
-                if current != nil {
-                    let tagged = subscription(barkKey: barkKey, account: account)
-                    request = request
-                    |> take(1)
-                    |> mapToSignal { _ -> Signal<String?, NoError> in
-                        return engine.accountData.ayuRegisterWebPush(subscription: tagged)
-                    }
-                }
-                requests.append(request |> take(1))
-            }
-            return combineLatest(requests)
-            |> map { errors -> String? in
-                return errors.compactMap { $0 }.first
+        requestedKey = barkKey
+        applyCompletion = completion
+        observeScope(context: context)
+    }
+
+    private static func observeScope(context: AccountContext) {
+        targets = nil
+        let defaults = UserDefaults.standard
+        guard requestedKey != nil || barkKey != nil || defaults.bool(forKey: disablePendingKey) || defaults.dictionary(forKey: registrationsKey)?.isEmpty == false else {
+            scopeDisposable.set(nil)
+            return
+        }
+        let allAccounts = context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.inAppNotificationSettings])
+        |> map { data -> Bool in
+            let settings = data.entries[ApplicationSpecificSharedDataKeys.inAppNotificationSettings]?.get(InAppNotificationSettings.self) ?? InAppNotificationSettings.defaultSettings
+            return settings.displayNotificationsFromAllAccounts
+        }
+        |> distinctUntilChanged
+        scopeDisposable.set((combineLatest(queue: .mainQueue(), context.sharedContext.activeAccountContexts, allAccounts)
+        |> map { accounts, all -> [Target] in
+            return accounts.accounts.map { id, context, _ in
+                Target(engine: context.engine, allowed: AyuGramNotificationPolicy.allows(accountId: id.int64, primaryId: accounts.primary?.account.id.int64, allAccounts: all))
             }
         }
+        |> distinctUntilChanged
+        |> deliverOnMainQueue).startStrict(next: { scope in
+            targets = scope
+            syncRegistrations()
+        }))
+    }
+
+    private static func syncRegistrations() {
+        guard let targets else { return }
+        if updating {
+            pendingUpdate = true
+            return
+        }
+        guard !targets.isEmpty else {
+            let completion = applyCompletion
+            requestedKey = nil
+            applyCompletion = nil
+            completion?("NO_ACCOUNT")
+            return
+        }
+        let defaults = UserDefaults.standard
+        var known = defaults.dictionary(forKey: registrationsKey) as? [String: [String]] ?? [:]
+        if defaults.object(forKey: registrationsKey) == nil, let previousKey = defaults.string(forKey: barkKeyDefaultsKey), !previousKey.isEmpty {
+            let legacy = defaults.string(forKey: subscriptionDefaultsKey) ?? subscription(barkKey: previousKey)
+            for target in targets {
+                known[target.id] = [subscription(barkKey: previousKey, account: target.engine.account.peerId)]
+                if !defaults.bool(forKey: taggedDefaultsKey), !legacy.isEmpty {
+                    known[target.id, default: []].append(legacy)
+                }
+            }
+            defaults.set(known, forKey: registrationsKey)
+        }
+        if let key = requestedKey {
+            requestedKey = nil
+            if key.isEmpty {
+                defaults.set(true, forKey: disablePendingKey)
+            } else {
+                defaults.set(key, forKey: barkKeyDefaultsKey)
+                defaults.removeObject(forKey: disablePendingKey)
+            }
+        }
+        let desiredKey = barkKey
+        var requests: [Signal<RegistrationResult, NoError>] = []
+        for target in targets {
+            let id = target.id
+            let desired = target.allowed ? desiredKey.map { subscription(barkKey: $0, account: target.engine.account.peerId) } : nil
+            let api = target.engine.accountData
+            for old in Set(known[id] ?? []) where old != desired {
+                requests.append(api.ayuUnregisterWebPush(subscription: old)
+                |> timeout(20.0, queue: Queue.mainQueue(), alternate: .single("UNREGISTER_TIMEOUT"))
+                |> take(1)
+                |> map { RegistrationResult(id: id, removed: $0 == nil ? old : nil, error: $0) })
+            }
+            if let desired, !desired.isEmpty {
+                if known[id]?.contains(desired) != true {
+                    known[id, default: []].append(desired)
+                }
+                requests.append(api.ayuRegisterWebPush(subscription: desired)
+                |> timeout(20.0, queue: Queue.mainQueue(), alternate: .single("REGISTER_TIMEOUT"))
+                |> take(1)
+                |> map { RegistrationResult(id: id, removed: nil, error: $0) })
+            }
+        }
+        updating = true
+        needsRetry = false
+        defaults.set(known, forKey: registrationsKey)
+        let results: Signal<[RegistrationResult], NoError> = requests.isEmpty ? .single([]) : combineLatest(requests)
+        let submitted = known
+        let _ = (results
         |> take(1)
-        |> deliverOnMainQueue).startStandalone(next: { error in
-            completion(error)
-            updateActivity()
+        |> deliverOnMainQueue).startStandalone(next: { results in
+            var known = submitted
+            for result in results {
+                if let removed = result.removed {
+                    known[result.id]?.removeAll(where: { $0 == removed })
+                }
+            }
+            known = known.filter { !$0.value.isEmpty }
+            defaults.set(known, forKey: registrationsKey)
+            defaults.removeObject(forKey: subscriptionDefaultsKey)
+            defaults.set(true, forKey: taggedDefaultsKey)
+            var error = results.compactMap { $0.error }.first
+            if desiredKey == nil {
+                if known.isEmpty && error == nil {
+                    defaults.removeObject(forKey: barkKeyDefaultsKey)
+                    defaults.removeObject(forKey: disablePendingKey)
+                } else if error == nil {
+                    error = "UNREGISTER_PENDING"
+                }
+            } else if !targets.contains(where: { $0.allowed }) {
+                error = error ?? "NO_ACTIVE_ACCOUNT"
+            }
+            updating = false
+            needsRetry = error != nil
+            if pendingUpdate || requestedKey != nil {
+                pendingUpdate = false
+                syncRegistrations()
+                return
+            }
+            let completion = applyCompletion
+            applyCompletion = nil
+            completion?(error)
+            if completion != nil {
+                updateActivity()
+            }
+            if desiredKey == nil && !needsRetry {
+                scopeDisposable.set(nil)
+                AyuGramPushRelay.targets = nil
+            }
         })
     }
 
@@ -191,44 +290,13 @@ enum AyuGramPushRelay {
 
     static func renew(context: AccountContext) {
         collectContext = context
-        if let barkKey, !barkKey.isEmpty {
-            let legacy = subscription(barkKey: barkKey)
-            let migrated = UserDefaults.standard.bool(forKey: taggedDefaultsKey)
-            let _ = (engines(context: context)
-            |> mapToSignal { engines -> Signal<Void, NoError> in
-                if engines.isEmpty {
-                    return .single(Void())
-                }
-                return combineLatest(engines.map { engine -> Signal<Void, NoError> in
-                    let tagged = subscription(barkKey: barkKey, account: engine.account.peerId)
-                    let cleanup: Signal<Void, NoError> = migrated ? .single(Void()) : (engine.accountData.ayuUnregisterWebPush(subscription: legacy)
-                    |> map { _ -> Void in
-                        return Void()
-                    }
-                    |> take(1))
-                    return cleanup
-                    |> mapToSignal { _ -> Signal<Void, NoError> in
-                        return engine.accountData.ayuRegisterWebPush(subscription: tagged)
-                        |> map { _ -> Void in
-                            return Void()
-                        }
-                        |> take(1)
-                    }
-                })
-                |> afterNext { _ in
-                    UserDefaults.standard.set(true, forKey: taggedDefaultsKey)
-                }
-                |> map { _ -> Void in
-                    return Void()
-                }
-            }
-            |> take(1)).startStandalone()
-        }
+        observeScope(context: context)
         for observer in activityObservers {
             NotificationCenter.default.removeObserver(observer)
         }
         activityObservers = [
             NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main, using: { _ in
+                if needsRetry { syncRegistrations() }
                 updateActivity()
                 if let openChat {
                     chatOpened(peerId: openChat)
@@ -518,10 +586,10 @@ private func ayuGramBarkKeyPrompt(context: AccountContext, present: @escaping (V
         AyuGramPushRelay.apply(context: context, barkKey: key, completion: { error in
             // Redraws the settings row's title.
             NotificationCenter.default.post(name: AyuGramSettings.didChange, object: nil)
-            if key.isEmpty {
-                result(i18n("Ayu.BarkDisabled", locale))
-            } else if let error {
+            if let error {
                 result(i18n("Ayu.BarkFailed", locale, error))
+            } else if key.isEmpty {
+                result(i18n("Ayu.BarkDisabled", locale))
             } else {
                 result(i18n("Ayu.BarkEnabled", locale))
             }

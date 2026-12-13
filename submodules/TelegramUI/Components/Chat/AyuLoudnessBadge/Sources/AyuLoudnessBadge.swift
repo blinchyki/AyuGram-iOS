@@ -9,21 +9,8 @@ import OpusBinding
 import SGSimpleSettings
 import SGStrings
 
-public enum AyuLoudVerdict: Equatable {
-    case normal
-    case loudStart
-    case loud
-}
-
 public final class AyuLoudnessAnalyzer {
     public static let shared = AyuLoudnessAnalyzer()
-
-    static let windowSeconds: Double = 0.05
-    static let maxSeconds: Double = 120.0
-    static let startSeconds: Double = 2.5
-    static let startThreshold: Double = -8.0
-    static let overallThreshold: Double = -11.0
-    static let silenceThreshold: Double = -45.0
 
     private let lock = NSLock()
     private var verdicts: [String: AyuLoudVerdict] = [:]
@@ -75,14 +62,17 @@ public final class AyuLoudnessAnalyzer {
         let capacity = 5760 * 2
         var buffer = [Int16](repeating: 0, count: capacity)
         while !accumulator.isFull {
-            let count = buffer.withUnsafeMutableBytes { raw -> Int32 in
-                return reader.read(raw.baseAddress!, bufSize: Int32(capacity))
+            let frames = buffer.withUnsafeMutableBytes { raw -> Int32 in
+                return reader.readStereo(raw.baseAddress!, bufSize: Int32(capacity))
             }
-            if count <= 0 {
+            if frames < 0 {
+                return false
+            }
+            if frames == 0 {
                 break
             }
             buffer.withUnsafeBufferPointer { pointer in
-                accumulator.consume(pointer, count: Int(count))
+                accumulator.consume(pointer, count: Int(frames), channels: 2)
             }
         }
         return accumulator.hasSamples
@@ -96,7 +86,7 @@ public final class AyuLoudnessAnalyzer {
         guard let reader = try? AVAssetReader(asset: asset) else {
             return false
         }
-        reader.timeRange = CMTimeRange(start: .zero, duration: CMTime(seconds: AyuLoudnessAnalyzer.maxSeconds, preferredTimescale: 600))
+        reader.timeRange = CMTimeRange(start: .zero, duration: CMTime(seconds: AyuLoudnessAccumulator.maxSeconds, preferredTimescale: 600))
         let sampleRate: Double = 16000.0
         let settings: [String: Any] = [
             AVFormatIDKey: kAudioFormatLinearPCM,
@@ -142,102 +132,6 @@ public final class AyuLoudnessAnalyzer {
         }
         reader.cancelReading()
         return accumulator.hasSamples
-    }
-}
-
-struct AyuLoudnessAccumulator {
-    private var sampleRate: Double = 48000.0
-    private var windowSize: Int = 2400
-    private var maxSamples: Int = 0
-    private var startWindows: Int = 50
-    private var windowSum: Double = 0.0
-    private var windowCount: Int = 0
-    private var total: Int = 0
-    private var clipped: Int = 0
-    private var loudSamples: Int = 0
-    private(set) var windows: [Double] = []
-
-    mutating func configure(sampleRate: Double) {
-        self.sampleRate = sampleRate
-        self.windowSize = max(1, Int(sampleRate * AyuLoudnessAnalyzer.windowSeconds))
-        self.maxSamples = Int(sampleRate * AyuLoudnessAnalyzer.maxSeconds)
-        self.startWindows = Int(AyuLoudnessAnalyzer.startSeconds / AyuLoudnessAnalyzer.windowSeconds)
-    }
-
-    var isFull: Bool {
-        return self.maxSamples > 0 && self.total >= self.maxSamples
-    }
-
-    var hasSamples: Bool {
-        return !self.windows.isEmpty
-    }
-
-    mutating func consume(_ samples: UnsafeBufferPointer<Int16>, count: Int) {
-        let limit = min(count, samples.count)
-        var index = 0
-        while index < limit {
-            let value = Double(samples[index]) / 32768.0
-            self.windowSum += value * value
-            self.windowCount += 1
-            let magnitude = abs(value)
-            if magnitude >= 0.98 {
-                self.clipped += 1
-            }
-            if magnitude >= 0.02 {
-                self.loudSamples += 1
-            }
-            if self.windowCount >= self.windowSize {
-                self.windows.append(self.windowSum / Double(self.windowCount))
-                self.windowSum = 0.0
-                self.windowCount = 0
-            }
-            self.total += 1
-            index += 1
-            if self.maxSamples > 0 && self.total >= self.maxSamples {
-                break
-            }
-        }
-    }
-
-    private static func decibels(_ meanSquare: Double) -> Double {
-        return 10.0 * log10(max(meanSquare, 1e-12))
-    }
-
-    func verdict() -> AyuLoudVerdict {
-        var windows = self.windows
-        if self.windowCount > self.windowSize / 2 {
-            windows.append(self.windowSum / Double(self.windowCount))
-        }
-        if windows.isEmpty {
-            return .normal
-        }
-        let span = 8
-        let startLimit = min(windows.count, self.startWindows)
-        if startLimit > 0 {
-            var running: Double = 0.0
-            for i in 0 ..< startLimit {
-                running += windows[i]
-                if i >= span {
-                    running -= windows[i - span]
-                }
-                let count = Double(min(i + 1, span))
-                if i + 1 >= min(span, startLimit) && AyuLoudnessAccumulator.decibels(running / count) >= AyuLoudnessAnalyzer.startThreshold {
-                    return .loudStart
-                }
-            }
-        }
-        let voiced = windows.map { AyuLoudnessAccumulator.decibels($0) }.filter { $0 > AyuLoudnessAnalyzer.silenceThreshold }
-        if voiced.count >= 20 {
-            let sorted = voiced.sorted()
-            let p75 = sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.75))]
-            if p75 >= AyuLoudnessAnalyzer.overallThreshold {
-                return .loud
-            }
-        }
-        if self.loudSamples > 0 && Double(self.clipped) / Double(self.loudSamples) >= 0.01 && voiced.count >= 10 {
-            return .loud
-        }
-        return .normal
     }
 }
 

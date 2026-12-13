@@ -15,6 +15,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (int32_t)read:(void *)pcmData bufSize:(int)bufSize;
 
+- (int32_t)readStereo:(void *)pcmData bufSize:(int)bufSize NS_SWIFT_NAME(readStereo(_:bufSize:));
+
 + (NSArray<OggOpusFrame *> * _Nullable)extractFrames:(NSData *)data;
 
 @end

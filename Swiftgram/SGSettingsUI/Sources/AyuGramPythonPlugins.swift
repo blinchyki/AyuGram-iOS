@@ -142,34 +142,6 @@ final class AyuGramPythonEngine {
     }
 }
 
-private func ayuGramPythonMetadata(_ source: String) -> [String: String] {
-    var fields: [String: String] = [:]
-    let pattern = "^__(id|name|description|author|version|min_version|icon|app_version)__\\s*=\\s*(?:\"\"\"([\\s\\S]*?)\"\"\"|'''([\\s\\S]*?)'''|\"((?:[^\"\\\\\\n]|\\\\.)*)\"|'((?:[^'\\\\\\n]|\\\\.)*)')"
-    guard let regex = try? NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines]) else {
-        return fields
-    }
-    let text = source as NSString
-    for match in regex.matches(in: source, options: [], range: NSRange(location: 0, length: min(text.length, 200_000))) {
-        let key = text.substring(with: match.range(at: 1))
-        if fields[key] != nil {
-            continue
-        }
-        for index in 2 ... 5 {
-            let range = match.range(at: index)
-            if range.location != NSNotFound {
-                fields[key] = text.substring(with: range).replacingOccurrences(of: "\\n", with: "\n").replacingOccurrences(of: "\\\"", with: "\"").replacingOccurrences(of: "\\'", with: "'").trimmingCharacters(in: .whitespacesAndNewlines)
-                break
-            }
-        }
-    }
-    return fields
-}
-
-public func ayuGramLooksLikePythonPlugin(_ source: String) -> Bool {
-    let head = String(source.prefix(400_000))
-    return head.contains("BasePlugin") && (head.contains("__id__") || head.contains("__name__")) && (head.contains("import ") || head.contains("class "))
-}
-
 public func ayuGramParsePythonPluginSource(_ source: String, fallbackName: String) -> AyuGramPluginInfo {
     let fields = ayuGramPythonMetadata(source)
     let name = fields["name"].flatMap { $0.isEmpty ? nil : $0 } ?? fallbackName
@@ -235,7 +207,7 @@ public func ayuGramPythonCompatibility(_ source: String) -> AyuGramPythonCompati
     var androidOnly: [String] = []
     let checks: [(String, [String])] = [
         ("hooks", ["hook_method", "hook_all_methods", "hook_all_constructors", "hook_call_site", "hook_field_read", "hook_return_value", "add_file_hook", "add_intent_hook"]),
-        ("ui", ["LinearLayout", "FrameLayout", "TextView(", "addView(", "BottomSheet", "set_view(", "setContentView"]),
+        ("ui", ["LinearLayout", "FrameLayout", "TextView(", "addView(", "BottomSheet", "set_view(", "setContentView", "setCustomView(", "android.widget", "ActionBar.AlertDialog", "org.telegram.ui.Cells"]),
         ("requests", ["send_request(", "TL_messages_", "TL_account_", "TL_users_", "TL_contacts_", "TL_channels_"]),
         ("media", ["send_photo(", "send_document(", "send_video(", "send_audio(", "edit_message("]),
         ("files", ["FileOutputStream", "getExternalFilesDir", "getFilesDir", "Environment.getExternal"])

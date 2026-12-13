@@ -28,8 +28,60 @@ final class AccountStateEventHubTests: StateSyncTestCase {
         }
     }
 
+    func testNotificationFileIdsKeepSilenceDistinctFromDefaults() {
+        XCTAssertNil(PeerMessageSound.none.notificationFileId)
+        XCTAssertNotNil(PeerMessageSound.default.notificationFileId)
+        XCTAssertEqual(PeerMessageSound.default.notificationFileId, defaultCloudPeerNotificationSound.notificationFileId)
+        XCTAssertEqual(PeerMessageSound.cloud(fileId: 42).notificationFileId, 42)
+        XCTAssertEqual(PeerMessageSound.bundledClassic(id: 0).notificationFileId, 5078299559046677200)
+        XCTAssertEqual(PeerMessageSound.bundledModern(id: 0).notificationFileId, 5078299559046677208)
+        XCTAssertNotNil(PeerMessageSound.bundledModern(id: Int32.max).notificationFileId)
+    }
+
     private func makeHub(queue: Queue) -> AccountStateEventHub {
         return AccountStateEventHub(queue: queue, postbox: self.fixture.postbox, network: self.network, callSessionManager: nil, peerInputActivityManager: nil, updateConfigRequested: nil, isPremiumUpdated: nil)
+    }
+
+    func testNotificationPrivacyAndScheduledGatingAreResolvedPerMessage() {
+        let noPreview = self.seedUserChat(200)
+        let muted = self.seedUserChat(201)
+        let normal = self.seedUserChat(202)
+        self.fixture.transaction { transaction -> Void in
+            transaction.updateCurrentPeerNotificationSettings([
+                noPreview: TelegramPeerNotificationSettings.defaultSettings.withUpdatedDisplayPreviews(.hide),
+                muted: TelegramPeerNotificationSettings.defaultSettings.withUpdatedMuteState(.muted(until: Int32.max))
+            ])
+        }
+        self.fixture.storeMessage(peerId: noPreview, id: 101, timestamp: self.baseDate, authorId: noPreview, text: "private")
+        self.fixture.storeMessage(peerId: muted, id: 102, timestamp: self.baseDate, authorId: muted, text: "muted")
+        self.fixture.storeMessage(peerId: normal, id: 103, timestamp: self.baseDate, authorId: normal, text: "visible")
+        self.fixture.storeMessage(peerId: noPreview, id: 104, timestamp: self.baseDate + 1, authorId: noPreview, text: "reminder")
+        let events = AccountFinalStateEvents.testing(
+            addedIncomingMessageIds: [self.messageId(noPreview, 101)],
+            wasScheduledMessageIds: [self.messageId(muted, 102), self.messageId(normal, 103), self.messageId(noPreview, 104), self.messageId(normal, 103)]
+        )
+        let queue = Queue(name: "AccountStateEventHubTests")
+        let hub = self.makeHub(queue: queue)
+        let log = EventLog()
+        let completed = DispatchSemaphore(value: 0)
+        var disposable: Disposable?
+        queue.sync {
+            disposable = hub.notificationMessagesWithSound.start(next: { batch in
+                for item in batch {
+                    for message in item.messages {
+                        log.append("\(message.id.id):\(item.displayContents)")
+                    }
+                }
+            })
+        }
+        withExtendedLifetime(hub) {
+            queue.async {
+                hub.dispatch(events, completed: { completed.signal() })
+            }
+            XCTAssertEqual(completed.wait(timeout: .now() + 10.0), .success)
+        }
+        disposable?.dispose()
+        XCTAssertEqual(log.values, ["101:false", "103:true", "104:false"])
     }
 
     /// Phases 1 and 2 run inside `dispatch`: the events that need no storage read reach their pipes before it

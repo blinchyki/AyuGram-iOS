@@ -19,47 +19,6 @@ private enum AyuCustomIconFill: Int, CaseIterable {
     case white = 3
 }
 
-private struct AyuCustomIconState: Codable, Equatable {
-    var zoom: CGFloat = 1.0
-    var offsetX: CGFloat = 0.0
-    var offsetY: CGFloat = 0.0
-    var fill: Int = 0
-    var mark: Bool = false
-    var label: String = "AyuGram"
-}
-
-private enum AyuCustomIconStorage {
-    static var directory: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let url = base.appendingPathComponent("AyuCustomIcon", isDirectory: true)
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
-    }
-
-    static var photoURL: URL {
-        return self.directory.appendingPathComponent("photo.jpg")
-    }
-
-    static var stateURL: URL {
-        return self.directory.appendingPathComponent("state.json")
-    }
-
-    static func load() -> (UIImage?, AyuCustomIconState) {
-        let image = (try? Data(contentsOf: self.photoURL)).flatMap { UIImage(data: $0) }
-        let state = (try? Data(contentsOf: self.stateURL)).flatMap { try? JSONDecoder().decode(AyuCustomIconState.self, from: $0) } ?? AyuCustomIconState()
-        return (image, state)
-    }
-
-    static func save(image: UIImage?, state: AyuCustomIconState) {
-        if let image, let data = image.jpegData(compressionQuality: 0.9) {
-            try? data.write(to: self.photoURL, options: .atomic)
-        }
-        if let data = try? JSONEncoder().encode(state) {
-            try? data.write(to: self.stateURL, options: .atomic)
-        }
-    }
-}
-
 private func ayuCustomIconNormalized(_ image: UIImage, maxSide: CGFloat) -> UIImage {
     let scale = min(1.0, maxSide / max(image.size.width, image.size.height))
     let size = CGSize(width: max(1.0, floor(image.size.width * scale)), height: max(1.0, floor(image.size.height * scale)))
@@ -344,6 +303,7 @@ private final class AyuCustomIconView: UIView, UIGestureRecognizerDelegate, UITe
 
     var present: ((UIViewController) -> Void)?
     var toast: ((String) -> Void)?
+    var exportIcon: (() -> Void)?
     var install: (() -> Void)?
     var share: (() -> Void)?
 
@@ -354,8 +314,8 @@ private final class AyuCustomIconView: UIView, UIGestureRecognizerDelegate, UITe
     init(theme: PresentationTheme, locale: String) {
         self.theme = theme
         self.locale = locale
-        let loaded = AyuCustomIconStorage.load()
-        self.photo = loaded.0
+        let loaded = AyuCustomIconStorage.shared.load()
+        self.photo = loaded.0.flatMap { UIImage(data: $0) }
         self.state = loaded.1
         self.savedState = loaded.1
         self.fillControl = UISegmentedControl(items: [
@@ -509,7 +469,9 @@ private final class AyuCustomIconView: UIView, UIGestureRecognizerDelegate, UITe
         cardStack.addArrangedSubview(self.labelField)
         self.stack.addArrangedSubview(card)
 
-        self.stack.addArrangedSubview(self.button(self.L("Install"), symbol: "plus.app.fill", prominent: true, action: #selector(self.installPressed)))
+        self.stack.addArrangedSubview(self.button(self.L("ExportIcon"), symbol: "square.and.arrow.up", prominent: true, action: #selector(self.exportIconPressed)))
+        self.stack.addArrangedSubview(self.caption(self.L("ShortcutsInfo")))
+        self.stack.addArrangedSubview(self.button(self.L("Install"), symbol: "plus.app.fill", prominent: false, action: #selector(self.installPressed)))
         self.stack.addArrangedSubview(self.button(self.L("Share"), symbol: "square.and.arrow.up", prominent: false, action: #selector(self.sharePressed)))
         self.stack.addArrangedSubview(self.caption(self.L("Info")))
     }
@@ -575,10 +537,21 @@ private final class AyuCustomIconView: UIView, UIGestureRecognizerDelegate, UITe
         }
     }
 
-    func save() {
-        AyuCustomIconStorage.save(image: self.photoChanged ? self.photo : nil, state: self.state)
-        self.savedState = self.state
-        self.photoChanged = false
+    func save() -> Bool {
+        let data = self.photoChanged ? self.photo?.jpegData(compressionQuality: 0.9) : nil
+        guard !self.photoChanged || data != nil else {
+            self.toast?(self.L("SaveFailed"))
+            return false
+        }
+        do {
+            self.state = try AyuCustomIconStorage.shared.save(image: data, state: self.state)
+            self.savedState = self.state
+            self.photoChanged = false
+            return true
+        } catch {
+            self.toast?(self.L("SaveFailed"))
+            return false
+        }
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -665,6 +638,11 @@ private final class AyuCustomIconView: UIView, UIGestureRecognizerDelegate, UITe
         self.present?(picker)
     }
 
+    @objc private func exportIconPressed() {
+        self.endEditing(true)
+        self.exportIcon?()
+    }
+
     @objc private func installPressed() {
         self.endEditing(true)
         self.install?()
@@ -737,6 +715,9 @@ final class AyuCustomIconController: ViewController {
         self.editor.toast = { [weak self] text in
             self?.showToast(text)
         }
+        self.editor.exportIcon = { [weak self] in
+            self?.shareIconImage()
+        }
         self.editor.install = { [weak self] in
             self?.installProfile()
         }
@@ -750,8 +731,9 @@ final class AyuCustomIconController: ViewController {
             let strings = self.presentationData.strings
             self.present(textAlertController(context: self.context, title: nil, text: i18n("Ayu.CustomIcon.ExitText", locale), actions: [
                 TextAlertAction(type: .defaultAction, title: strings.Common_Save, action: { [weak self] in
-                    self?.editor.save()
-                    proceed()
+                    if self?.editor.save() == true {
+                        proceed()
+                    }
                 }),
                 TextAlertAction(type: .destructiveAction, title: i18n("Ayu.CustomIcon.Discard", locale), action: {
                     proceed()
@@ -777,13 +759,34 @@ final class AyuCustomIconController: ViewController {
         self.present(UndoOverlayController(presentationData: self.presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
     }
 
+    private func shareIconImage() {
+        let locale = self.presentationData.strings.baseLanguageCode
+        if self.editor.photo == nil && self.editor.state.fill != AyuCustomIconFill.ayu.rawValue {
+            self.showToast(i18n("Ayu.CustomIcon.NoPhoto", locale))
+            return
+        }
+        guard let png = self.editor.renderIcon(side: 512.0).pngData() else {
+            self.showToast(i18n("Ayu.CustomIcon.ExportFailed", locale))
+            return
+        }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("AyuGram Icon.png")
+        do {
+            try png.write(to: url, options: .atomic)
+        } catch {
+            self.showToast(i18n("Ayu.CustomIcon.ExportFailed", locale))
+            return
+        }
+        guard self.editor.save() else { return }
+        self.shareFile(url)
+    }
+
     private func makeProfile() -> Data? {
         let locale = self.presentationData.strings.baseLanguageCode
         if self.editor.photo == nil && self.editor.state.fill != 1 {
             self.showToast(i18n("Ayu.CustomIcon.NoPhoto", locale))
             return nil
         }
-        self.editor.save()
+        guard self.editor.save() else { return nil }
         guard let data = ayuCustomIconProfile(icon: self.editor.renderIcon(side: 512.0), label: self.editor.labelText) else {
             self.showToast(i18n("Ayu.CustomIcon.Failed", locale))
             return nil
@@ -839,6 +842,10 @@ final class AyuCustomIconController: ViewController {
             self.showToast(i18n("Ayu.CustomIcon.Failed", self.presentationData.strings.baseLanguageCode))
             return
         }
+        self.shareFile(url)
+    }
+
+    private func shareFile(_ url: URL) {
         let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         if let popover = controller.popoverPresentationController {
             popover.sourceView = self.view
@@ -849,7 +856,7 @@ final class AyuCustomIconController: ViewController {
 
     @objc private func savePressed() {
         self.view.endEditing(true)
-        self.editor.save()
+        guard self.editor.save() else { return }
         self.showToast(i18n("Ayu.CustomIcon.Saved", self.presentationData.strings.baseLanguageCode))
     }
 

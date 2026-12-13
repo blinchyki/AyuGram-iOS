@@ -170,6 +170,7 @@ final class AyuRingPaletteView: UIView, UIGestureRecognizerDelegate {
     private let shape: AyuPaletteShape
     private let presets: [AyuPalettePreset]
     private let onRemove: (() -> Void)?
+    private let fixedBadgeColors: Bool
     var dismiss: (() -> Void)?
 
     private var style: String
@@ -201,7 +202,7 @@ final class AyuRingPaletteView: UIView, UIGestureRecognizerDelegate {
     private var removingPin: Int?
     private var pendingCommit = false
 
-    init(theme: PresentationTheme, locale: String, accent: UIColor, title: String, shape: AyuPaletteShape, presets: [AyuPalettePreset], style: String, colors: [String], stops: [Double], opacity: Double, angle: Double, onRemove: (() -> Void)?, commit: @escaping (String, [String], [Double], Double, Double) -> Void) {
+    init(theme: PresentationTheme, locale: String, accent: UIColor, title: String, shape: AyuPaletteShape, presets: [AyuPalettePreset], style: String, colors: [String], stops: [Double], opacity: Double, angle: Double, onRemove: (() -> Void)?, fixedBadgeColors: Bool = false, commit: @escaping (String, [String], [Double], Double, Double) -> Void) {
         self.theme = theme
         self.locale = locale
         self.accent = accent
@@ -209,6 +210,7 @@ final class AyuRingPaletteView: UIView, UIGestureRecognizerDelegate {
         self.shape = shape
         self.presets = presets
         self.onRemove = onRemove
+        self.fixedBadgeColors = fixedBadgeColors
         self.style = style
         self.colors = colors
         self.stops = stops
@@ -276,7 +278,7 @@ final class AyuRingPaletteView: UIView, UIGestureRecognizerDelegate {
         self.swatchMarker.lineWidth = 2.5
         self.wheel.layer.addSublayer(self.swatchMarker)
         self.wheel.addSubview(self.preview)
-        if shape == .linear {
+        if shape == .linear && !fixedBadgeColors {
             self.preview.isUserInteractionEnabled = true
             self.preview.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.previewTapped)))
         }
@@ -306,6 +308,8 @@ final class AyuRingPaletteView: UIView, UIGestureRecognizerDelegate {
         self.opacityThumb.layer.shadowOffset = CGSize(width: 0.0, height: 1.0)
         self.opacityThumb.isUserInteractionEnabled = false
         content.addSubview(self.opacityThumb)
+        self.opacityTrack.isHidden = fixedBadgeColors
+        self.opacityThumb.isHidden = fixedBadgeColors
         let opacityPan = UIPanGestureRecognizer(target: self, action: #selector(self.opacityPanned(_:)))
         let opacityTap = UITapGestureRecognizer(target: self, action: #selector(self.opacityPanned(_:)))
         self.opacityTrack.addGestureRecognizer(opacityPan)
@@ -324,7 +328,9 @@ final class AyuRingPaletteView: UIView, UIGestureRecognizerDelegate {
         let barPan = UIPanGestureRecognizer(target: self, action: #selector(self.barPanned(_:)))
         barPan.delegate = self
         let barTap = UITapGestureRecognizer(target: self, action: #selector(self.barTapped(_:)))
-        content.addGestureRecognizer(barPan)
+        if !fixedBadgeColors {
+            content.addGestureRecognizer(barPan)
+        }
         content.addGestureRecognizer(barTap)
         barTap.delegate = self
 
@@ -334,6 +340,7 @@ final class AyuRingPaletteView: UIView, UIGestureRecognizerDelegate {
         self.addButton.layer.cornerRadius = 18.0
         self.addButton.addTarget(self, action: #selector(self.addTapped), for: .touchUpInside)
         content.addSubview(self.addButton)
+        self.addButton.isHidden = fixedBadgeColors
 
         self.normalizeStops()
         self.rebuildPins()
@@ -445,7 +452,7 @@ final class AyuRingPaletteView: UIView, UIGestureRecognizerDelegate {
         let padding: CGFloat = 16.0
         let column: CGFloat = 28.0
         let inner = width - padding * 2.0
-        let wheelSide = inner - column - 14.0
+        let wheelSide = self.fixedBadgeColors ? inner - 42.0 : inner - column - 14.0
         var y: CGFloat = 16.0
         self.titleLabel.frame = CGRect(x: padding, y: y, width: inner, height: 22.0)
         y += 30.0
@@ -459,7 +466,7 @@ final class AyuRingPaletteView: UIView, UIGestureRecognizerDelegate {
         self.presetsScroll.contentSize = CGSize(width: x - 8.0 + padding, height: 40.0)
         y += 50.0
 
-        self.wheel.frame = CGRect(x: padding, y: y, width: wheelSide, height: wheelSide)
+        self.wheel.frame = CGRect(x: self.fixedBadgeColors ? (width - wheelSide) / 2.0 : padding, y: y, width: wheelSide, height: wheelSide)
         let center = CGPoint(x: wheelSide / 2.0, y: wheelSide / 2.0)
         let outerDot = max(11.0, wheelSide * 0.065)
         let outerRadius = wheelSide / 2.0 - outerDot - 3.0
@@ -492,7 +499,7 @@ final class AyuRingPaletteView: UIView, UIGestureRecognizerDelegate {
         self.opacityFill.frame = self.opacityTrack.bounds
         y += wheelSide + 18.0
 
-        let barWidth = inner - 36.0 - 12.0
+        let barWidth = self.fixedBadgeColors ? inner : inner - 36.0 - 12.0
         self.bar.frame = CGRect(x: padding, y: y + 32.0, width: barWidth, height: 24.0)
         self.barGradient.frame = self.bar.bounds
         self.addButton.frame = CGRect(x: padding + barWidth + 12.0, y: y + 26.0, width: 36.0, height: 36.0)
@@ -865,6 +872,19 @@ final class AyuRingPaletteController: ViewController {
             }
             return AyuRingPaletteView(theme: theme, locale: locale, accent: accent, title: title, shape: .linear, presets: presets, style: AyuRingPaletteView.customKey, colors: colors, stops: stops, opacity: opacity, angle: angle, onRemove: nil, commit: { _, colors, stops, opacity, angle in
                 update(colors, stops, opacity, angle)
+            })
+        })
+    }
+
+    static func supporterGradient(presentationData: PresentationData, title: String, top: String, bottom: String, update: @escaping (String, String) -> Void) -> AyuRingPaletteController {
+        return AyuRingPaletteController(presentationData: presentationData, makePalette: { theme, locale, accent in
+            let presets = AyuRingPaletteController.backgroundPresets.compactMap { item -> AyuPalettePreset? in
+                guard let first = item.1.first, let last = item.1.last else { return nil }
+                return AyuPalettePreset(key: item.0, label: i18n(item.0, locale), hexes: [first, last])
+            }
+            return AyuRingPaletteView(theme: theme, locale: locale, accent: accent, title: title, shape: .linear, presets: presets, style: AyuRingPaletteView.customKey, colors: [top.uppercased(), bottom.uppercased()], stops: [0.0, 1.0], opacity: 1.0, angle: 180.0, onRemove: nil, fixedBadgeColors: true, commit: { _, colors, _, _, _ in
+                guard colors.count == 2 else { return }
+                update(colors[0], colors[1])
             })
         })
     }

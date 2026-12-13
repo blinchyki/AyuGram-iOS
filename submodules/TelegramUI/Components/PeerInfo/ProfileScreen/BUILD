@@ -223,6 +223,7 @@ swift_library(
         "Sources/ProfilePageScroller.swift",
         "Sources/ProfileMotionWriter.swift",
         "Sources/ProfileHeaderBake.swift",
+        "Sources/PageCore/AyuProfileStickerGeometry.swift",
         "Sources/PageCore/ProfilePageMotion.swift",
         "Sources/ProfilePhotoMaskPath.swift",
         "Sources/ProfileCardResampleCache.swift",

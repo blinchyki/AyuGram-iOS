@@ -97,7 +97,34 @@ public func fetchMediaData(context: AccountContext, userLocation: MediaResourceU
     }
 }
 
+public enum CameraRollSaveEvent: Equatable {
+    case progress(Float)
+    case saved
+    case denied
+    case failed
+}
+
 public func saveToCameraRoll(context: AccountContext, userLocation: MediaResourceUserLocation, customUserContentType: MediaResourceUserContentType? = nil, mediaReference: AnyMediaReference, video: AnyMediaReference? = nil) -> Signal<Float, NoError> {
+    return saveToCameraRollEvents(context: context, userLocation: userLocation, customUserContentType: customUserContentType, mediaReference: mediaReference, video: video)
+    |> mapToSignal { event -> Signal<Float, NoError> in
+        switch event {
+        case let .progress(value):
+            return .single(value)
+        case .saved:
+            return .single(1.0)
+        case .denied, .failed:
+            return .complete()
+        }
+    }
+}
+
+public func saveToCameraRollEvents(context: AccountContext, userLocation: MediaResourceUserLocation, customUserContentType: MediaResourceUserContentType? = nil, mediaReference: AnyMediaReference, video: AnyMediaReference? = nil) -> Signal<CameraRollSaveEvent, NoError> {
+    func ready(_ state: FetchMediaDataState) -> Bool {
+        if case let .data(data) = state {
+            return data.isComplete
+        }
+        return false
+    }
     let mediaData: Signal<(FetchMediaDataState, Bool), NoError> = fetchMediaData(context: context, userLocation: userLocation, customUserContentType: customUserContentType, mediaReference: mediaReference)
     let videoData: Signal<FetchMediaDataState?, NoError>
     if let video {
@@ -115,7 +142,10 @@ public func saveToCameraRoll(context: AccountContext, userLocation: MediaResourc
         mediaData,
         videoData
     )
-    |> mapToSignal { stateAndIsImage, videoStateAndIsImage -> Signal<Float, NoError> in
+    |> take(until: { main, video in
+        return SignalTakeAction(passthrough: true, complete: ready(main.0) && (video.map(ready) ?? true))
+    })
+    |> mapToSignal { stateAndIsImage, videoStateAndIsImage -> Signal<CameraRollSaveEvent, NoError> in
         let isImage = stateAndIsImage.1
         var mainData: EngineMediaResource.ResourceData?
         var videoData: EngineMediaResource.ResourceData?
@@ -123,13 +153,13 @@ public func saveToCameraRoll(context: AccountContext, userLocation: MediaResourc
         if let videoState = videoStateAndIsImage {
             switch videoState {
             case let .progress(value):
-                return .single(value * 0.95)
+                return .single(.progress(value * 0.95))
             case let .data(data):
                 videoData = data
             }
             switch stateAndIsImage.0 {
             case let .progress(value):
-                return .single(0.95 + 0.05 * value)
+                return .single(.progress(0.95 + 0.05 * value))
             case let .data(data):
                 mainData = data
             }
@@ -137,71 +167,86 @@ public func saveToCameraRoll(context: AccountContext, userLocation: MediaResourc
         } else {
             switch stateAndIsImage.0 {
             case let .progress(value):
-                return .single(value)
+                return .single(.progress(value))
             case let .data(data):
                 mainData = data
             }
         }
-        if let mainData, mainData.isComplete, videoData != nil || !waitForVideo {
-            return Signal<Float, NoError> { subscriber in
-                DeviceAccess.authorizeAccess(to: .mediaLibrary(.save), presentationData: context.sharedContext.currentPresentationData.with { $0 }, present: { c, a in
-                    context.sharedContext.presentGlobalController(c, a)
-                }, openSettings: context.sharedContext.applicationBindings.openSettings, { authorized in
-                    if !authorized {
+        guard let mainData, mainData.isComplete, !waitForVideo || videoData?.isComplete == true else {
+            return .complete()
+        }
+        let pairedVideo = videoData
+        return Signal<CameraRollSaveEvent, NoError> { subscriber in
+            DeviceAccess.authorizeAccess(to: .mediaLibrary(.save), presentationData: context.sharedContext.currentPresentationData.with { $0 }, present: { c, a in
+                context.sharedContext.presentGlobalController(c, a)
+            }, openSettings: context.sharedContext.applicationBindings.openSettings, { authorized in
+                guard authorized else {
+                    subscriber.putNext(.denied)
+                    subscriber.putCompletion()
+                    return
+                }
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let id = UUID().uuidString
+                    let tempVideo = FileManager.default.temporaryDirectory.appendingPathComponent(id + ".mp4")
+                    let outputVideo = FileManager.default.temporaryDirectory.appendingPathComponent(id + ".mov")
+                    let finish: (Bool) -> Void = { success in
+                        if !isImage || pairedVideo != nil {
+                            try? FileManager.default.removeItem(at: tempVideo)
+                        }
+                        if pairedVideo != nil {
+                            try? FileManager.default.removeItem(at: outputVideo)
+                        }
+                        subscriber.putNext(success ? .saved : .failed)
                         subscriber.putCompletion()
-                        return
                     }
-
-                    let tempVideoPath = NSTemporaryDirectory() + "\(Int64.random(in: Int64.min ... Int64.max)).mp4"
-                    if isImage, let videoData, let imageData = try? Data(contentsOf: URL(fileURLWithPath: mainData.path)) {
-                        let id = UUID().uuidString
-
-                        let jpegWithID = addAssetIdentifierToJPEG(imageData, assetIdentifier: id)!
-                        let outputVideoURL = URL(fileURLWithPath: NSTemporaryDirectory() + "\(id).mov")
-
-                        try? FileManager.default.copyItem(atPath: videoData.path, toPath: tempVideoPath)
-
-                        addAssetIdentifierToVideo(inputURL: URL(fileURLWithPath: tempVideoPath), outputURL: outputVideoURL, assetIdentifier: id) { success in
-                            guard success else { return }
-
+                    if !isImage || pairedVideo != nil {
+                        let source = URL(fileURLWithPath: pairedVideo?.path ?? mainData.path)
+                        guard (try? FileManager.default.linkItem(at: source, to: tempVideo)) != nil ||
+                              (try? FileManager.default.copyItem(at: source, to: tempVideo)) != nil else {
+                            finish(false)
+                            return
+                        }
+                    }
+                    if isImage {
+                        guard let imageData = try? Data(contentsOf: URL(fileURLWithPath: mainData.path)), !imageData.isEmpty else {
+                            finish(false)
+                            return
+                        }
+                        if pairedVideo != nil {
+                            guard let jpegWithID = addAssetIdentifierToJPEG(imageData, assetIdentifier: id) else {
+                                finish(false)
+                                return
+                            }
+                            addAssetIdentifierToVideo(inputURL: tempVideo, outputURL: outputVideo, assetIdentifier: id) { success in
+                                guard success else {
+                                    finish(false)
+                                    return
+                                }
+                                PHPhotoLibrary.shared().performChanges({
+                                    let request = PHAssetCreationRequest.forAsset()
+                                    request.addResource(with: .photo, data: jpegWithID, options: nil)
+                                    request.addResource(with: .pairedVideo, fileURL: outputVideo, options: nil)
+                                }, completionHandler: { success, _ in
+                                    finish(success)
+                                })
+                            }
+                        } else {
                             PHPhotoLibrary.shared().performChanges({
-                                let request = PHAssetCreationRequest.forAsset()
-
-                                request.addResource(with: .photo, data: jpegWithID, options: nil)
-                                request.addResource(with: .pairedVideo, fileURL: outputVideoURL, options: nil)
-                            }, completionHandler: { _, error in
-                                let _ = try? FileManager.default.removeItem(atPath: tempVideoPath)
-                                subscriber.putNext(1.0)
-                                subscriber.putCompletion()
+                                PHAssetCreationRequest.forAsset().addResource(with: .photo, data: imageData, options: nil)
+                            }, completionHandler: { success, _ in
+                                finish(success)
                             })
                         }
                     } else {
                         PHPhotoLibrary.shared().performChanges({
-                            if isImage {
-                                if let imageData = try? Data(contentsOf: URL(fileURLWithPath: mainData.path)) {
-                                    PHAssetCreationRequest.forAsset().addResource(with: .photo, data: imageData, options: nil)
-                                }
-                            } else {
-                                if let _ = try? FileManager.default.copyItem(atPath: mainData.path, toPath: tempVideoPath) {
-                                    PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: URL(fileURLWithPath: tempVideoPath))
-                                }
-                            }
-                        }, completionHandler: { _, error in
-                            if let error {
-                                print("\(error)")
-                            }
-                            let _ = try? FileManager.default.removeItem(atPath: tempVideoPath)
-                            subscriber.putNext(1.0)
-                            subscriber.putCompletion()
+                            PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: tempVideo, options: nil)
+                        }, completionHandler: { success, _ in
+                            finish(success)
                         })
                     }
-                })
-
-                return ActionDisposable {
                 }
-            }
-        } else {
-            return .complete()
+            })
+            return EmptyDisposable
         }
     }
 }

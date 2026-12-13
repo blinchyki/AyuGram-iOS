@@ -5,6 +5,19 @@
   if (!Object.hasOwn) {
     Object.hasOwn = function (object, key) { return Object.prototype.hasOwnProperty.call(object, key); };
   }
+  if (!Set.prototype.difference) {
+    Object.defineProperty(Set.prototype, "difference", {
+      value: function (other) {
+        var result = new Set();
+        this.forEach(function (value) {
+          if (!other.has(value)) { result.add(value); }
+        });
+        return result;
+      },
+      writable: true,
+      configurable: true
+    });
+  }
   if (!Array.prototype.toReversed) {
     Object.defineProperty(Array.prototype, "toReversed", { value: function () { return this.slice().reverse(); }, writable: true, configurable: true });
   }

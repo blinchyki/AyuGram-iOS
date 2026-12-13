@@ -4,6 +4,7 @@ import AVFoundation
 import Photos
 import PhotosUI
 import CoreImage
+import Postbox
 import AccountContext
 import TelegramPresentationData
 import SGStrings
@@ -129,14 +130,23 @@ final class AyuRoundDesignStore {
 
     func update(_ design: AyuRoundDesign) {
         let previousFiles = Set(self.design.overlays.compactMap { $0.imageFile })
-        self.design = design
-        if let data = try? JSONEncoder().encode(design) {
-            try? data.write(to: self.fileURL, options: .atomic)
+        guard let data = try? JSONEncoder().encode(design),
+              (try? data.write(to: self.fileURL, options: .atomic)) != nil else {
+            return
         }
+        self.design = design
         let currentFiles = Set(design.overlays.compactMap { $0.imageFile })
         for file in previousFiles.subtracting(currentFiles) {
-            try? FileManager.default.removeItem(at: self.directory.appendingPathComponent(file))
+            self.discardImage(file)
         }
+    }
+
+    func discardImage(_ name: String) {
+        guard name.hasPrefix("img-"), name.hasSuffix(".png"), !name.contains("/"),
+              !self.design.overlays.contains(where: { $0.imageFile == name }) else {
+            return
+        }
+        try? FileManager.default.removeItem(at: self.directory.appendingPathComponent(name))
     }
 
     func storeImage(_ image: UIImage) -> String? {
@@ -778,9 +788,29 @@ private final class AyuRoundChip: AyuRoundPaddedButton {
     }
 }
 
+final class AyuRoundVideoSource {
+    private let file: TempBoxFile
+    let url: URL
+
+    init(path: String) {
+        let file = TempBox.shared.tempFile(fileName: "round.mp4")
+        self.file = file
+        if (try? FileManager.default.linkItem(atPath: path, toPath: file.path)) != nil ||
+           (try? FileManager.default.copyItem(atPath: path, toPath: file.path)) != nil {
+            self.url = URL(fileURLWithPath: file.path)
+        } else {
+            self.url = URL(fileURLWithPath: path)
+        }
+    }
+
+    deinit {
+        TempBox.shared.dispose(self.file)
+    }
+}
+
 enum AyuRoundDesignMode {
     case settings
-    case video(URL)
+    case video(AyuRoundVideoSource)
 }
 
 final class AyuRoundDesignViewController: UIViewController, UIGestureRecognizerDelegate, PHPickerViewControllerDelegate {
@@ -1110,9 +1140,9 @@ final class AyuRoundDesignViewController: UIViewController, UIGestureRecognizerD
             stack.trailingAnchor.constraint(equalTo: self.scrollView.frameLayoutGuide.trailingAnchor, constant: -20.0)
         ])
 
-        if case let .video(url) = self.mode {
+        if case let .video(source) = self.mode {
             self.previewButton.isHidden = true
-            let asset = AVURLAsset(url: url)
+            let asset = AVURLAsset(url: source.url)
             self.asset = asset
             let item = AVPlayerItem(asset: asset)
             let player = AVQueuePlayer()
@@ -1123,7 +1153,7 @@ final class AyuRoundDesignViewController: UIViewController, UIGestureRecognizerD
             self.preview.playerLayer = playerLayer
             player.play()
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                let image = ayuRoundBlurredFrame(asset: asset)
+                let image = withExtendedLifetime(source) { ayuRoundBlurredFrame(asset: asset) }
                 DispatchQueue.main.async {
                     guard let self else {
                         return
@@ -1148,7 +1178,7 @@ final class AyuRoundDesignViewController: UIViewController, UIGestureRecognizerD
         super.viewWillDisappear(animated)
         self.player?.pause()
         self.camera?.stop()
-        self.saveWork?.perform()
+        self.flushDesign()
     }
 
     private func refresh() {
@@ -1187,12 +1217,27 @@ final class AyuRoundDesignViewController: UIViewController, UIGestureRecognizerD
         }
         self.syncControls()
         self.saveWork?.cancel()
+        self.saveWork = nil
         let design = self.design
-        let work = DispatchWorkItem {
+        if Set(design.overlays.compactMap { $0.imageFile }) != Set(AyuRoundDesignStore.shared.design.overlays.compactMap { $0.imageFile }) {
+            AyuRoundDesignStore.shared.update(design)
+            return
+        }
+        let work = DispatchWorkItem { [weak self] in
+            self?.saveWork = nil
             AyuRoundDesignStore.shared.update(design)
         }
         self.saveWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+    }
+
+    private func flushDesign() {
+        guard let work = self.saveWork else {
+            return
+        }
+        self.saveWork = nil
+        work.cancel()
+        AyuRoundDesignStore.shared.update(self.design)
     }
 
     private func updateSelected(_ body: (inout AyuRoundOverlay) -> Void) {
@@ -1411,9 +1456,13 @@ final class AyuRoundDesignViewController: UIViewController, UIGestureRecognizerD
                 guard let image = object as? UIImage, let file = AyuRoundDesignStore.shared.storeImage(image) else {
                     return
                 }
-                DispatchQueue.main.async {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.presentingViewController != nil, !self.isBeingDismissed else {
+                        AyuRoundDesignStore.shared.discardImage(file)
+                        return
+                    }
                     let offset = CGFloat(index % 5) * 0.06
-                    self?.insertOverlay(AyuRoundOverlay(kind: .image, imageFile: file, centerX: 0.5 + offset, centerY: 0.5 + offset, scale: 0.32))
+                    self.insertOverlay(AyuRoundOverlay(kind: .image, imageFile: file, centerX: 0.5 + offset, centerY: 0.5 + offset, scale: 0.32))
                 }
             }
         }
@@ -1526,7 +1575,7 @@ final class AyuRoundDesignViewController: UIViewController, UIGestureRecognizerD
         guard let asset = self.asset else {
             return
         }
-        self.saveWork?.perform()
+        self.flushDesign()
         self.setBusy(true)
         let design = self.design
         let blurImage = self.preview.blurImage
@@ -1586,24 +1635,28 @@ final class AyuRoundDesignViewController: UIViewController, UIGestureRecognizerD
         built.root.isGeometryFlipped = true
         videoComposition.animationTool = AVVideoCompositionCoreAnimationTool(postProcessingAsVideoLayer: videoLayer, in: built.root)
 
-        let outputURL = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("ayu-round-\(UUID().uuidString).mp4")
         guard let session = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetHighestQuality) else {
             self.setBusy(false)
             self.showMessage("Ayu.RoundStudio.Failed")
             return
         }
+        let output = TempBox.shared.tempFile(fileName: "export.mp4")
+        let outputURL = URL(fileURLWithPath: output.path)
         session.outputURL = outputURL
         session.outputFileType = .mp4
         session.videoComposition = videoComposition
         session.shouldOptimizeForNetworkUse = true
         self.exportSession = session
-        session.exportAsynchronously { [weak self] in
+        session.exportAsynchronously { [weak self, source = self.mode] in
+            withExtendedLifetime(source) {}
             DispatchQueue.main.async {
                 guard let self else {
+                    TempBox.shared.dispose(output)
                     return
                 }
                 self.exportSession = nil
                 guard session.status == .completed else {
+                    TempBox.shared.dispose(output)
                     self.setBusy(false)
                     if session.status != .cancelled {
                         self.showMessage("Ayu.RoundStudio.Failed")
@@ -1611,10 +1664,10 @@ final class AyuRoundDesignViewController: UIViewController, UIGestureRecognizerD
                     return
                 }
                 PHPhotoLibrary.shared().performChanges({
-                    let _ = PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: outputURL)
+                    PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: outputURL, options: nil)
                 }, completionHandler: { success, _ in
+                    TempBox.shared.dispose(output)
                     DispatchQueue.main.async {
-                        try? FileManager.default.removeItem(at: outputURL)
                         self.setBusy(false)
                         self.showMessage(success ? "Ayu.RoundStudio.Saved" : "Ayu.RoundStudio.Failed")
                     }
@@ -1626,15 +1679,13 @@ final class AyuRoundDesignViewController: UIViewController, UIGestureRecognizerD
 
 public func ayuGramPresentRoundStudio(context: AccountContext, videoPath: String) {
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    let sourceURL = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("ayu-round-src-\(UUID().uuidString).mp4")
-    let videoURL: URL
-    if (try? FileManager.default.copyItem(at: URL(fileURLWithPath: videoPath), to: sourceURL)) != nil {
-        videoURL = sourceURL
-    } else {
-        videoURL = URL(fileURLWithPath: videoPath)
+    DispatchQueue.global(qos: .userInitiated).async {
+        let source = AyuRoundVideoSource(path: videoPath)
+        DispatchQueue.main.async {
+            let controller = AyuRoundDesignViewController(mode: .video(source), locale: presentationData.strings.baseLanguageCode, theme: presentationData.theme)
+            context.sharedContext.mainWindow?.presentNative(controller)
+        }
     }
-    let controller = AyuRoundDesignViewController(mode: .video(videoURL), locale: presentationData.strings.baseLanguageCode, theme: presentationData.theme)
-    context.sharedContext.mainWindow?.presentNative(controller)
 }
 
 public func ayuGramPresentRoundDesign(context: AccountContext) {

@@ -228,6 +228,7 @@ def _patch_os(os):
 
 
 def boot():
+    state["booted"] = False
     builtins.print = _print
     sys.stdout = _Out("info")
     sys.stderr = _Out("warn")
@@ -239,9 +240,16 @@ def boot():
     _ayu_fs.install()
     import _ayu_java
     _ayu_java.install()
+    import _ayu_ui
+    _ayu_ui.install()
     info = call_quiet("sdk.host") or {}
     state["language"] = str(info.get("language") or "en")
     state["me"] = int(info.get("me") or 0)
+    state["booted"] = True
+
+
+def boot_status():
+    return "ok" if state.get("booted") else "failed"
 
 
 def _find_plugin_class(module):
@@ -293,6 +301,9 @@ def load_plugin(source, meta_json, module_name):
     except Exception as error:
         report(error, "on_plugin_load")
         plugin.error_message = describe_error(error)
+        plugin.enabled = False
+        state["loaded"] = False
+        return to_json({"ok": False, "error": plugin.error_message})
     state["loaded"] = True
     try:
         has_settings = len(plugin.create_settings() or []) > 0
@@ -312,6 +323,8 @@ def unload_plugin():
             guard(cleanup)
         plugin.enabled = False
     state["cleanups"] = []
+    state["loaded"] = False
+    state["plugin"] = None
     _timers.clear()
     _callbacks.clear()
 

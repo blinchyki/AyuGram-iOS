@@ -185,7 +185,7 @@ export function cleanBrightness(value) {
 }
 
 const STYLE_LIST = new Set(['none', 'extend', 'media', 'ambient', 'gradient']);
-const STYLE_DEFAULT = { accent: null, plate: null, opacity: 0.55, list: 'none', avatar: 1, title: 1, blur: 0, layout: null, top: null, bottom: null };
+const STYLE_DEFAULT = { accent: null, plate: null, opacity: 0.55, list: 'none', avatar: 1, title: 1, blur: 0, blurFromAvatar: false, layout: null, top: null, bottom: null };
 const GRADIENT_MAX_STOPS = 6;
 const STICKER_SLOTS = ['s0', 's1', 's2', 's3', 's4', 's5'];
 const STICKER_SLOT = /^s[0-5]$/;
@@ -253,24 +253,30 @@ function layoutOf(source) {
       continue;
     }
     const item = {
-      x: styleNumber(raw.x, -0.6, 0.6, 0),
-      y: styleNumber(raw.y, -1.5, 2.5, 0),
-      s: styleNumber(raw.s, 0.3, 2.5, 1),
-      a: styleNumber(raw.a, 0, 1, 1),
+      x: styleNumber(raw.x, -0.6, 0.6, 0, 1000),
+      y: styleNumber(raw.y, -1.5, 2.5, 0, 1000),
+      s: styleNumber(raw.s, 0.3, 2.5, 1, 1000),
+      a: styleNumber(raw.a, 0, 1, 1, 1000),
       h: raw.h === true,
     };
-    if (item.x !== 0 || item.y !== 0 || item.s !== 1 || item.a !== 1 || item.h) {
+    if (STICKER_SLOTS.includes(key)) {
+      const cornerRadius = styleNumber(raw.cornerRadius, 0, 64, 16);
+      if (cornerRadius !== 16) {
+        item.cornerRadius = cornerRadius;
+      }
+    }
+    if (item.x !== 0 || item.y !== 0 || item.s !== 1 || item.a !== 1 || item.h || item.cornerRadius !== undefined) {
       result[key] = item;
     }
   }
   return Object.keys(result).length ? result : null;
 }
 
-function styleNumber(value, min, max, fallback) {
+function styleNumber(value, min, max, fallback, precision = 100) {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     return fallback;
   }
-  return Math.round(Math.min(max, Math.max(min, value)) * 100) / 100;
+  return Math.round(Math.min(max, Math.max(min, value)) * precision) / precision;
 }
 
 function styleColor(value) {
@@ -324,11 +330,18 @@ export function cleanStyle(value) {
   if (value.list !== undefined && !STYLE_LIST.has(value.list)) {
     return { error: 'bad_style' };
   }
+  if (value.blurFromAvatar !== undefined && typeof value.blurFromAvatar !== 'boolean') {
+    return { error: 'bad_style' };
+  }
   if (!gradientValid(value.top) || !gradientValid(value.bottom)) {
     return { error: 'bad_style' };
   }
   if (value.layout !== undefined && value.layout !== null) {
-    if (typeof value.layout !== 'object' || Array.isArray(value.layout) || Object.keys(value.layout).some((key) => !LAYOUT_ELEMENTS.has(key))) {
+    if (typeof value.layout !== 'object' || Array.isArray(value.layout) || Object.entries(value.layout).some(([key, item]) => {
+      if (!LAYOUT_ELEMENTS.has(key)) return true;
+      if (!item || typeof item !== 'object' || !Object.hasOwn(item, 'cornerRadius')) return false;
+      return !STICKER_SLOTS.includes(key) || typeof item.cornerRadius !== 'number' || !Number.isFinite(item.cornerRadius);
+    })) {
       return { error: 'bad_style' };
     }
   }
@@ -348,6 +361,9 @@ function styleOf(source) {
     title: styleNumber(source.title, 0.5, 1.5, 1),
     blur: styleNumber(source.blur, 0, 1, 0),
   };
+  if (source.blurFromAvatar === true) {
+    style.blurFromAvatar = true;
+  }
   const layout = layoutOf(source.layout);
   if (layout) {
     style.layout = layout;
@@ -360,7 +376,7 @@ function styleOf(source) {
   if (bottom) {
     style.bottom = bottom;
   }
-  const plain = !style.accent && !style.plate && style.opacity === STYLE_DEFAULT.opacity && style.list === 'none' && style.avatar === 1 && style.title === 1 && style.blur === 0 && !layout && !top && !bottom;
+  const plain = !style.accent && !style.plate && style.opacity === STYLE_DEFAULT.opacity && style.list === 'none' && style.avatar === 1 && style.title === 1 && style.blur === 0 && !style.blurFromAvatar && !layout && !top && !bottom;
   return plain ? null : style;
 }
 
@@ -749,6 +765,9 @@ function publicData(record) {
     return null;
   }
   const data = dataOf(record);
+  if (data.style?.blurFromAvatar) {
+    data.background = null;
+  }
   return data.nfts.length || data.usernames.length || data.bubbles || data.background || data.hideReal || data.hiddenGifts.length || data.number || data.style || data.listBackground || data.nowPlaying || data.bio || Object.keys(data.stickers).length ? data : null;
 }
 
@@ -1088,7 +1107,7 @@ export class Profiles {
       return Response.json({ status: 'limited' });
     }
     const pending = await storage.get('n:' + nonce);
-    if (!pending || pending.expires <= now) {
+    if (!pending || !Number.isFinite(pending.expires) || pending.expires <= now) {
       if (pending) {
         await storage.delete('n:' + nonce);
       }
@@ -1098,25 +1117,36 @@ export class Profiles {
       await storage.delete('n:' + nonce);
       return Response.json({ status: 'wrong' });
     }
+    const session = await storage.get(['blk:' + user, 'vg:' + user]);
+    if (session.get('blk:' + user) || pending.generation !== (session.get('vg:' + user) ?? '')) {
+      await storage.delete('n:' + nonce);
+      return Response.json({ status: 'invalid' });
+    }
     if (input.commit !== true) {
+      if (!pending.ready) {
+        await storage.put('n:' + nonce, { ...pending, ready: true });
+      }
       return Response.json({ status: 'ready', code: pending.code });
+    }
+    if (pending.ready !== true) {
+      return Response.json({ status: 'invalid' });
     }
     await storage.delete('n:' + nonce);
     const key = 'p:' + pending.id;
+    const updates = { ['v:' + user]: { lock: pending.lock, time: now }, ['vg:' + user]: randomHex(16) };
     const previousLock = await this.verifiedLock(pending.id);
     const stored = await storage.get(key);
     let previous = '';
     let wiped = false;
     if (stored && stored.lock !== pending.lock) {
       if (previousLock && previousLock === stored.lock) {
-        stored.lock = pending.lock;
-        await storage.put(key, stored);
+        updates[key] = { ...stored, lock: pending.lock };
       } else {
         previous = await this.evict(key, stored);
         wiped = true;
       }
     }
-    await storage.put('v:' + pending.id, { lock: pending.lock, time: now });
+    await storage.put(updates);
     return this.reply({ status: 'verified', id: pending.id, wiped, previous });
   }
 
@@ -1175,7 +1205,7 @@ export class Profiles {
         return Response.json({ ok: true, existed: Boolean(previous), previous });
       }
       if (action === 'block') {
-        await storage.put('blk:' + id, { time: now });
+        await storage.put({ ['blk:' + id]: { time: now }, ['vg:' + id]: randomHex(16) });
       }
       const previous = record ? await this.evict(key, record) : '';
       return this.reply({ ok: true, existed: Boolean(record), previous });
@@ -1186,12 +1216,13 @@ export class Profiles {
     }
     const key = 'p:' + input.id;
     if (url.pathname === '/me') {
-      if (await storage.get('blk:' + input.id)) {
+      const state = await storage.get([key, 'v:' + input.id, 'blk:' + input.id]);
+      if (state.get('blk:' + input.id)) {
         return fail('blocked', 403);
       }
-      const stored = await storage.get(key);
-      const verified = (await this.verifiedLock(input.id)) === input.lock;
-      return Response.json({ record: stored && stored.lock === input.lock ? stored : null, verified });
+      const stored = state.get(key);
+      const verified = state.get('v:' + input.id)?.lock === input.lock;
+      return Response.json({ record: verified && stored?.lock === input.lock ? stored : null, verified });
     }
     if (url.pathname === '/verify-status') {
       return Response.json({ verified: (await this.verifiedLock(input.id)) === input.lock });
@@ -1206,7 +1237,8 @@ export class Profiles {
       const nonce = randomHex(16);
       const code = randomCode();
       const expires = now + VERIFY_TTL;
-      await storage.put('n:' + nonce, { id: input.id, lock: input.lock, code, expires, time: now });
+      const generation = (await storage.get('vg:' + input.id)) ?? '';
+      await storage.put('n:' + nonce, { id: input.id, lock: input.lock, code, expires, time: now, generation, ready: false });
       return Response.json({ nonce, code, expiresAt: expires });
     }
     if (url.pathname === '/nowplaying') {
@@ -1456,7 +1488,7 @@ function edgeCache() {
 }
 
 async function later(ctx, work) {
-  const guarded = work.catch((error) => console.log('profile task failed: ' + error));
+  const guarded = work.catch(() => console.log('profile task failed'));
   if (ctx && typeof ctx.waitUntil === 'function') {
     ctx.waitUntil(guarded);
   } else {

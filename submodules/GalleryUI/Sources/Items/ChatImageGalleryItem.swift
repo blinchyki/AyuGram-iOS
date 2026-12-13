@@ -770,15 +770,19 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
                     items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.Gallery_SaveImage, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Download"), color: theme.actionSheet.primaryTextColor) }, action: { [weak self] _, f in
                         f(.default)
                                                 
-                        let _ = (SaveToCameraRoll.saveToCameraRoll(context: context, userLocation: .peer(message.id.peerId), mediaReference: media)
-                        |> deliverOnMainQueue).start(completed: { [weak self] in
+                        let _ = (SaveToCameraRoll.saveToCameraRollEvents(context: context, userLocation: .peer(message.id.peerId), mediaReference: media)
+                        |> deliverOnMainQueue).start(next: { [weak self] event in
+                            guard event == .saved || event == .failed else {
+                                return
+                            }
                             guard let strongSelf = self else {
                                 return
                             }
                             guard let controller = strongSelf.galleryController() else {
                                 return
                             }
-                            controller.present(UndoOverlayController(presentationData: strongSelf.presentationData, content: .mediaSaved(text: strongSelf.presentationData.strings.Gallery_ImageSaved), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .window(.root))
+                            let content: UndoOverlayContent = event == .saved ? .mediaSaved(text: strongSelf.presentationData.strings.Gallery_ImageSaved) : .info(title: nil, text: strongSelf.presentationData.strings.Login_UnknownError, timeout: nil, customUndoText: nil)
+                            controller.present(UndoOverlayController(presentationData: strongSelf.presentationData, content: content, elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .window(.root))
                         })
                     })))
                     // MARK: Swiftgram

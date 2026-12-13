@@ -566,7 +566,7 @@ export async function handleBot(request, env, ctx) {
   }
   const verify = verifyRequest(update);
   if (verify) {
-    const task = handleVerify(env, verify).catch((error) => console.log('bot verify failed: ' + error));
+    const task = handleVerify(env, verify).catch(() => console.log('bot verify failed'));
     if (ctx && typeof ctx.waitUntil === 'function') {
       ctx.waitUntil(task);
     } else {
@@ -646,7 +646,7 @@ export async function handleBot(request, env, ctx) {
         await telegram(env, 'sendMessage', { chat_id: owner, text: 'Готов. Жалобы на скам и заявки в маркетплейс плагинов приходят сюда. /bans — список банов и блокировок с кнопками снятия. /market — плагины, которые ждут проверки. /stats — рост: новые установки за день, неделю и всё время. /links — опасные домены, /blocklink домен — добавить, /unblocklink домен — убрать. /blockrepo владелец/репо причина — заблокировать все сборки из чужого репозитория, /unblockrepo — снять.' });
       }
     }
-  })().catch((error) => console.log('bot update failed: ' + error));
+  })().catch(() => console.log('bot update failed'));
   if (ctx && typeof ctx.waitUntil === 'function') {
     ctx.waitUntil(work);
   } else {

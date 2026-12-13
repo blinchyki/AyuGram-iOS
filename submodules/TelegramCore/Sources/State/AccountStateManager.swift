@@ -1241,6 +1241,12 @@ public final class AccountStateManager {
         }
     }
     
+    public var notificationMessagesWithSound: Signal<[AyuNotificationMessage], NoError> {
+        return self.impl.signalWith { impl, subscriber in
+            return impl.eventHub.notificationMessagesWithSound.start(next: subscriber.putNext, error: subscriber.putError, completed: subscriber.putCompletion)
+        }
+    }
+
     public var notificationMessages: Signal<[([Message], PeerGroupId, Bool, MessageHistoryThreadData?)], NoError> {
         return self.impl.signalWith { impl, subscriber in
             return impl.notificationMessages.start(next: subscriber.putNext, error: subscriber.putError, completed: subscriber.putCompletion)

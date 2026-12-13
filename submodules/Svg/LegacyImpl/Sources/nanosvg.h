@@ -29,6 +29,8 @@
 #ifndef NANOSVG_H
 #define NANOSVG_H
 
+// AyuGram: local parser hardening for RGB components and arc conversion.
+
 #ifndef NANOSVG_CPLUSPLUS
 #ifdef __cplusplus
 extern "C" {
@@ -1226,14 +1228,27 @@ static unsigned int nsvg__parseColorHex(const char* str)
 
 static unsigned int nsvg__parseColorRGB(const char* str)
 {
-	int r = -1, g = -1, b = -1;
-	char s1[32]="", s2[32]="";
-	sscanf(str + 4, "%d%[%%, \t]%d%[%%, \t]%d", &r, s1, &g, s2, &b);
-	if (strchr(s1, '%')) {
-		return NSVG_RGB((r*255)/100,(g*255)/100,(b*255)/100);
-	} else {
-		return NSVG_RGB(r,g,b);
+	// CVE-2019-1010258: consume separators in place, never copy them to a buffer.
+	unsigned int rgb[3];
+	int i;
+	str += 4; // rgb(
+	for (i = 0; i < 3; ++i) {
+		char* end;
+		long value = strtol(str, &end, 10);
+		if (end == str) return NSVG_RGB(128, 128, 128);
+		if (value < 0) value = 0;
+		if (*end == '%') {
+			value = value > 100 ? 255 : value * 255 / 100;
+			++end;
+		} else if (value > 255) {
+			value = 255;
+		}
+		rgb[i] = (unsigned int)value;
+		str = end;
+		while (nsvg__isspace(*str)) ++str;
+		if (i < 2 && *str == ',') ++str;
 	}
+	return NSVG_RGB(rgb[0], rgb[1], rgb[2]);
 }
 
 typedef struct NSVGNamedColor {
@@ -2092,6 +2107,7 @@ static void nsvg__pathArcTo(NSVGparser* p, float* cpx, float* cpy, float* args, 
 		y2 = args[6];
 	}
 
+	if (!isfinite(x2) || !isfinite(y2)) return;
 	dx = x1 - x2;
 	dy = y1 - y2;
 	d = sqrtf(dx*dx + dy*dy);
@@ -2148,6 +2164,15 @@ static void nsvg__pathArcTo(NSVGparser* p, float* cpx, float* cpy, float* args, 
 		da -= 2 * NSVG_PI;
 	else if (fs == 1 && da < 0)
 		da += 2 * NSVG_PI;
+
+	// CVE-2026-88366: only convert a finite, non-degenerate sweep to a segment count.
+	if (!isfinite(a1) || !isfinite(da) || !isfinite(cx) || !isfinite(cy) ||
+		!isfinite(rx) || !isfinite(ry) || da == 0.0f || fabsf(da) > 2 * NSVG_PI) {
+		nsvg__lineTo(p, x2, y2);
+		*cpx = x2;
+		*cpy = y2;
+		return;
+	}
 
 	// Approximate the arc using cubic spline segments.
 	t[0] = cosrx; t[1] = sinrx;

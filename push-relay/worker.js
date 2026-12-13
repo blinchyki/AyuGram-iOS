@@ -287,7 +287,7 @@ export async function clearShown(env, stub, barkKey, seen) {
     }
     return ids;
   } catch (error) {
-    console.log('notifications not cleared: ' + error);
+    console.log('notifications not cleared');
     return [];
   }
 }
@@ -305,7 +305,7 @@ export async function claimDelivery(env, barkKey, id, account) {
     const response = await stub.fetch('https://presence.ayugram.invalid/deliver', { method: 'POST', body: id || '', headers: { 'x-ayugram-account': accountTag(account) } });
     return (await response.text()) === 'send';
   } catch (error) {
-    console.log('presence unavailable: ' + error);
+    console.log('presence unavailable');
     return true;
   }
 }
@@ -356,7 +356,7 @@ async function aiQuotaRefusal(env, request, name, perIp, total) {
 }
 
 function aiAnswer(status, body) {
-  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'private, no-store' } });
 }
 
 async function handleAssistant(request, env) {
@@ -440,7 +440,7 @@ async function handleAssistant(request, env) {
       return answerWith(gemini.content, tally, gemini.model);
     }
     if (!env.GROQ_API_KEY) {
-      return aiAnswer(503, { error: { message: 'The assistant is unavailable' + (gemini.reason ? ': ' + gemini.reason : '') } });
+      return aiAnswer(503, { error: { message: 'The assistant is unavailable' } });
     }
     let answer = await groqChat(key, groqPicked.get(kind) || preferred, messages, copilotTokens);
     if (!answer.content && answer.status !== 429 && answer.status !== 401) {
@@ -461,7 +461,7 @@ async function handleAssistant(request, env) {
       addUsage(tally, answer.usage);
       return answerWith(answer.content, tally, answer.model);
     }
-    return aiAnswer(answer.status === 429 ? 429 : 503, { error: { message: answer.status === 429 ? 'The assistant is busy, try again later' : 'The assistant is unavailable' + (answer.reason ? ': ' + answer.reason : '') } });
+    return aiAnswer(answer.status === 429 ? 429 : 503, { error: { message: answer.status === 429 ? 'The assistant is busy, try again later' : 'The assistant is unavailable' } });
   }
   let geminiTried = false;
   if (env.GEMINI_API_KEY) {
@@ -477,7 +477,7 @@ async function handleAssistant(request, env) {
         primary = await geminiSearchAnswer(env, key, messages, basePrompt, tally);
       }
     } catch (error) {
-      console.log('assistant gemini failed: ' + error);
+      console.log('assistant gemini failed');
       primary = '';
     }
     if (primary) {
@@ -492,7 +492,7 @@ async function handleAssistant(request, env) {
     try {
       searched = await groqSearchAnswer(key, groqPicked.get(kind) || preferred, messages, basePrompt, tally);
     } catch (error) {
-      console.log('assistant search failed: ' + error);
+      console.log('assistant search failed');
       searched = '';
     }
     if (searched) {
@@ -501,10 +501,8 @@ async function handleAssistant(request, env) {
   }
   messages.unshift({ role: 'system', content: basePrompt });
   let result = await groqChat(key, groqPicked.get(kind) || preferred, messages);
-  let tried = '';
   if (!result.content && result.status !== 429 && result.status !== 401) {
     const candidates = (await groqCandidates(key, vision)).filter((id) => id !== result.model).slice(0, 8);
-    tried = candidates.join(', ');
     for (const candidate of candidates) {
       const retry = await groqChat(key, candidate, messages);
       if (retry.content) {
@@ -514,10 +512,10 @@ async function handleAssistant(request, env) {
           try {
             const searched = await groqSearchAnswer(key, candidate, messages.slice(1), basePrompt, tally);
             if (searched) {
-              result = { model: candidate, status: 200, content: searched, reason: '' };
+              result = { model: candidate, status: 200, content: searched };
             }
           } catch (error) {
-            console.log('assistant search failed: ' + error);
+            console.log('assistant search failed');
           }
         }
         break;
@@ -541,7 +539,7 @@ async function handleAssistant(request, env) {
   if (result.status === 429) {
     return aiAnswer(429, { error: { message: 'The assistant is busy, try again later' } });
   }
-  return aiAnswer(503, { error: { message: 'The assistant is unavailable' + (result.reason ? ': ' + result.reason : '') + (tried ? ' (tried ' + tried.slice(0, 300) + ')' : '') } });
+  return aiAnswer(503, { error: { message: 'The assistant is unavailable' } });
 }
 
 async function proQuota(env, ip) {
@@ -633,7 +631,7 @@ async function handlePro(request, env) {
       body: JSON.stringify({ model: env.PRO_MODEL || 'claude-haiku-5-5', max_tokens: 1024, system, messages }),
     });
     status = response.status;
-    output = await response.json();
+    output = response.ok ? await response.json() : null;
   } catch (error) {
     output = null;
   }
@@ -668,11 +666,6 @@ function answerWith(content, tally, model) {
 
 function groqKey(env) {
   return String(env.GROQ_API_KEY).replace(/[\s"']/g, '');
-}
-
-function groqReason(status, output) {
-  const message = output && output.error && typeof output.error.message === 'string' ? output.error.message : '';
-  return (String(status) + ' ' + message).replace(/gsk_[A-Za-z0-9]+/g, '').trim().slice(0, 200);
 }
 
 let geminiWorking = '';
@@ -737,7 +730,7 @@ async function geminiChat(env, messages, maxTokens, extra) {
     if (geminiWorking === model) {
       geminiWorking = '';
     }
-    console.log('gemini ' + model + ' failed: ' + last.status + ' ' + last.reason);
+    console.log('gemini failed: ' + last.status);
   }
   return last;
 }
@@ -760,7 +753,7 @@ async function geminiModelList(env) {
       geminiCatalog = { at: Date.now(), models };
     }
   } catch (error) {
-    console.log('gemini model list failed: ' + error);
+    console.log('gemini model list failed');
   }
   return geminiCatalog.models;
 }
@@ -821,7 +814,7 @@ async function handleImage(request, env) {
     }
   }
   const key = String(env.GEMINI_API_KEY).replace(/[^\x21-\x7e]|["']/g, '');
-  let reason = '';
+  let quota = false;
   for (const model of (await geminiImageModels(env)).slice(0, 4)) {
     try {
       const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
@@ -835,18 +828,18 @@ async function handleImage(request, env) {
       const answerParts = candidate && candidate.content && Array.isArray(candidate.content.parts) ? candidate.content.parts : [];
       const picture = answerParts.find((part) => part && (part.inlineData || part.inline_data));
       const text = answerParts.filter((part) => part && typeof part.text === 'string').map((part) => part.text).join('').trim();
-      if (picture) {
+      if (response.ok && picture && !output.error) {
         const data = picture.inlineData || picture.inline_data;
         const meta = output.usageMetadata || {};
         return aiAnswer(200, { image: 'data:' + (data.mimeType || data.mime_type || 'image/png') + ';base64,' + data.data, text, model, usage: { prompt_tokens: Number(meta.promptTokenCount) || 0, completion_tokens: Number(meta.candidatesTokenCount) || 0, total_tokens: Number(meta.totalTokenCount) || 0 } });
       }
-      reason = output && output.error ? String(output.error.message || '').replace(/AIza[0-9A-Za-z_-]+/g, '').slice(0, 160) : (text ? text.slice(0, 300) : 'no image returned');
-      if (response.status === 200 && text) {
+      quota = quota || response.status === 429 || /quota|billing|exceeded/i.test(String(output && output.error && output.error.message || ''));
+      if (response.status === 200 && text && !output.error) {
         return aiAnswer(422, { error: { message: text.slice(0, 500) } });
       }
-      console.log('gemini image ' + model + ' failed: ' + response.status + ' ' + reason);
+      console.log('gemini image failed: ' + response.status);
     } catch (error) {
-      reason = String(error && error.message ? error.message : error).slice(0, 160);
+      console.log('gemini image unavailable');
     }
   }
   if (!parts.some((part) => part.inline_data)) {
@@ -856,8 +849,7 @@ async function handleImage(request, env) {
       return aiAnswer(200, { image: fallback, text: '', model: 'pollinations', usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 } });
     }
   }
-  const quota = /quota|billing|exceeded/i.test(reason);
-  return aiAnswer(quota ? 429 : 503, { error: { message: quota ? 'Image generation is out of quota for today: the Gemini key needs billing enabled for pictures, or try again tomorrow' : 'Image generation is unavailable' + (reason ? ': ' + reason : '') } });
+  return aiAnswer(quota ? 429 : 503, { error: { message: quota ? 'Image generation is out of quota for today: the Gemini key needs billing enabled for pictures, or try again tomorrow' : 'Image generation is unavailable' } });
 }
 
 const IMAGE_PROMPT_SYSTEM = 'Turn the request into one prompt for an image generator, in English: describe only what must be in the picture (subject, its look, style, setting, lighting) in 15 to 40 words. Drop words like draw, create, generate, picture, image. Keep the subject exactly as asked, for example a pug stays a pug dog. Answer with the prompt only, no quotes.';
@@ -878,7 +870,7 @@ async function englishImagePrompt(env, prompt) {
     if (text) {
       return text;
     }
-    console.log('image prompt groq failed: ' + (answer ? answer.reason : 'error'));
+    console.log('image prompt groq failed: ' + (answer ? answer.status : 'error'));
   }
   if (env && env.GEMINI_API_KEY) {
     const answer = await geminiChat(env, messages, 120).catch(() => null);
@@ -959,7 +951,7 @@ async function geminiRequest(env, model, messages, maxTokens, extra) {
       signal: AbortSignal.timeout(30000),
     });
     status = response.status;
-    output = await response.json();
+    output = response.ok ? await response.json() : null;
     if (Array.isArray(output)) {
       output = output[0] || null;
     }
@@ -968,8 +960,7 @@ async function geminiRequest(env, model, messages, maxTokens, extra) {
   }
   const message = output && output.choices && output.choices[0] && output.choices[0].message ? output.choices[0].message : null;
   const content = message && message.content;
-  const reason = output && output.error ? String(output.error.message || output.error.status || '').replace(/AIza[0-9A-Za-z_-]+/g, '').slice(0, 160) : '';
-  return { model, status, message, usage: output && output.usage ? output.usage : null, calls: Boolean(message && Array.isArray(message.tool_calls) && message.tool_calls.length), content: typeof content === 'string' && content ? content.trim() : '', reason: reason || (status ? 'HTTP ' + status : 'network error') };
+  return { model, status, message, usage: output && output.usage ? output.usage : null, calls: Boolean(message && Array.isArray(message.tool_calls) && message.tool_calls.length), content: typeof content === 'string' && content ? content.trim() : '' };
 }
 
 async function groqChat(key, model, messages, maxTokens) {
@@ -982,12 +973,12 @@ async function groqChat(key, model, messages, maxTokens) {
       body: JSON.stringify({ model, messages, max_tokens: maxTokens || 1500 }),
     });
     status = response.status;
-    output = await response.json();
+    output = response.ok ? await response.json() : null;
   } catch (error) {
     output = null;
   }
   const content = output && output.choices && output.choices[0] && output.choices[0].message && output.choices[0].message.content;
-  return { model, status, usage: output && output.usage ? output.usage : null, content: typeof content === 'string' && content ? content : '', reason: groqReason(status, output) };
+  return { model, status, usage: output && output.usage ? output.usage : null, content: typeof content === 'string' && content ? content : '' };
 }
 
 const SEARCH_TOOL_NOTE = ' You can search the internet with the web_search tool. Search only when the latest user message needs current or external facts: news, weather, prices, schedules, recent releases, or a specific fact you do not know. Never search for small talk, opinions, writing help, coding, math, translation, or questions about this conversation. Base the search query only on the latest user message and its real context; never search for things nobody mentioned.';
@@ -1182,7 +1173,7 @@ async function groqRaw(key, body) {
       body: JSON.stringify(body),
     });
     const output = await response.json();
-    const message = output && output.choices && output.choices[0] && output.choices[0].message ? output.choices[0].message : null;
+    const message = response.ok && output && output.choices && output.choices[0] && output.choices[0].message ? output.choices[0].message : null;
     const failed = output && output.error && typeof output.error.failed_generation === 'string' ? output.error.failed_generation : '';
     return { message, failed, usage: output && output.usage ? output.usage : null };
   } catch (error) {
@@ -1310,19 +1301,19 @@ async function handleTranscription(request, env) {
   } catch (error) {
     output = null;
   }
-  if (output && typeof output.text === 'string') {
+  if (response.ok && output && typeof output.text === 'string') {
     return aiAnswer(200, { text: output.text.trim() });
   }
   const busy = response.status === 429;
-  return aiAnswer(busy ? 429 : 503, { error: { message: busy ? 'The assistant is busy, try again later' : 'Transcription is unavailable: ' + groqReason(response.status, output) } });
+  return aiAnswer(busy ? 429 : 503, { error: { message: busy ? 'The assistant is busy, try again later' : 'Transcription is unavailable' } });
 }
 
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === '/__cron' && request.method === 'POST' && env.STATS_TOKEN && request.headers.get('x-cron') === env.STATS_TOKEN && !request.headers.get('cf-connecting-ip')) {
-      await checkBadgePayments(env).catch((error) => console.log('badge payments not checked: ' + error));
-      await marketSweep(env).catch((error) => console.log('market not swept: ' + error));
+      await checkBadgePayments(env).catch(() => console.log('badge payments not checked'));
+      await marketSweep(env).catch(() => console.log('market not swept'));
       return new Response('ok');
     }
     if (isMarketRequest(url)) {
@@ -1338,7 +1329,7 @@ export default {
       try {
         return await handleAssistant(request, env);
       } catch (error) {
-        return aiAnswer(503, { error: { message: 'The assistant failed: ' + String(error && error.message ? error.message : error).replace(/gsk_[A-Za-z0-9]+/g, '').slice(0, 200) } });
+        return aiAnswer(503, { error: { message: 'The assistant is unavailable' } });
       }
     }
     if (request.method === 'POST' && url.pathname === '/ai/image') {
@@ -1361,7 +1352,7 @@ export default {
       try {
         found = await searchWeb(groqKey(env), String(url.searchParams.get('q') || 'weather in Kyiv').slice(0, 200), trace);
       } catch (error) {
-        trace.push('failed:' + String(error && error.message ? error.message : error).slice(0, 120));
+        trace.push('failed');
       }
       return aiAnswer(200, { trace, sample: found.slice(0, 600) });
     }
@@ -1375,7 +1366,11 @@ export default {
       return handlePro(request, env);
     }
     if (request.method === 'POST' && url.pathname === '/ai/transcribe') {
-      return handleTranscription(request, env);
+      try {
+        return await handleTranscription(request, env);
+      } catch {
+        return aiAnswer(503, { error: { message: 'Transcription is unavailable' } });
+      }
     }
     if (url.pathname === '/lyrics') {
       return handleLyrics(request, env, url, ctx);
@@ -1401,13 +1396,12 @@ export default {
     if (url.pathname.startsWith('/links/')) {
       return handleLinks(request, env, url);
     }
-    // Open /test/<Bark key> in a browser to send a test notification and see Bark's answer.
     if (request.method === 'GET' && url.pathname.startsWith('/test/')) {
       const key = decodeURIComponent(url.pathname.slice(6)).replace(/\/+$/, '');
-      const result = await sendToBark(key, 'AyuGram', 'Test notification');
-      return new Response((result.ok ? 'OK' : 'Bark refused') + ' (' + result.status + '): ' + result.body + '\n', {
+      const result = await sendToBark(key, 'AyuGram', 'Test notification').catch(() => ({ ok: false, status: 502 }));
+      return new Response((result.ok ? 'OK' : 'Bark refused') + ' (' + result.status + ')\n', {
         status: result.ok ? 200 : 502,
-        headers: { 'content-type': 'text/plain; charset=utf-8' },
+        headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'private, no-store', 'referrer-policy': 'no-referrer' },
       });
     }
     if (request.method === 'POST' && url.pathname.startsWith('/active/')) {
@@ -1484,7 +1478,7 @@ export default {
       if (!notification) {
         return new Response(null, { status: 201 });
       }
-      const stash = stashMessage(env, route, stashRecord(data, notification)).catch((error) => console.log('message not stashed: ' + error));
+      const stash = stashMessage(env, route, stashRecord(data, notification)).catch(() => console.log('message not stashed'));
       if (ctx && typeof ctx.waitUntil === 'function') {
         ctx.waitUntil(stash);
       } else {
@@ -1503,23 +1497,23 @@ export default {
         const url = route.account && link ? link + '&acct=' + route.account : link;
         const result = await sendToBark(route.barkKey, title, text, { url, icon, id, group, silent });
         if (!result.ok) {
-          console.log('Bark refused the push: ' + result.status + ' ' + result.body);
+          console.log('Bark refused the push: ' + result.status);
         }
       };
       if (ctx && typeof ctx.waitUntil === 'function') {
-        ctx.waitUntil(deliver().catch((error) => console.log('push not delivered: ' + error)));
+        ctx.waitUntil(deliver().catch(() => console.log('push not delivered')));
       } else {
         await deliver();
       }
     } catch (error) {
-      console.log('push not delivered: ' + error);
+      console.log('push not delivered');
     }
     // Always accepted: an error status could make Telegram drop the subscription.
     return new Response(null, { status: 201 });
   },
 
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(checkBadgePayments(env).catch((error) => console.log('badge payments not checked: ' + error)));
+    ctx.waitUntil(checkBadgePayments(env).catch(() => console.log('badge payments not checked')));
   },
 };
 
@@ -1531,7 +1525,10 @@ export async function sendToBark(key, title, text, options = {}) {
   const group = options.group || 'AyuGram';
   const attempt = async (request) => {
     const response = await request();
-    return { ok: response.ok, status: response.status, body: (await response.text()).slice(0, 300) };
+    if (response.body) {
+      await response.body.cancel().catch(() => {});
+    }
+    return { ok: response.ok, status: response.status };
   };
   const json = await attempt(() => fetch(BARK_PUSH, {
     method: 'POST',
@@ -1543,8 +1540,7 @@ export async function sendToBark(key, title, text, options = {}) {
   }
   const query = new URLSearchParams({ group, icon, url, isArchive: '1', ttl: String(ARCHIVE_TTL), ...(options.id ? { id: options.id } : {}), ...(options.silent ? { level: 'passive' } : {}) });
   const path = BARK_BASE + '/' + encodeURIComponent(key) + '/' + encodeURIComponent(title) + '/' + encodeURIComponent(text) + '?' + query;
-  const legacy = await attempt(() => fetch(path));
-  return legacy.ok ? legacy : { ok: false, status: legacy.status, body: 'json ' + json.status + ' ' + json.body + ' | path ' + legacy.status + ' ' + legacy.body };
+  return attempt(() => fetch(path));
 }
 
 export function isSilentPush(data) {

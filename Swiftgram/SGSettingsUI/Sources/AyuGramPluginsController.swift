@@ -105,7 +105,7 @@ private enum AyuGramPluginsEntry: ItemListNodeEntry {
         case let .header(_, text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
         case let .plugin(_, info):
-            let detail = ([info.version] + (info.author.isEmpty ? [] : [info.author]) + (info.isPython ? ["Python"] : [])).joined(separator: " · ")
+            let detail = info.launchFailed == true ? i18n("Ayu.Plugins.StartFailed", presentationData.strings.baseLanguageCode) : ([info.version] + (info.author.isEmpty ? [] : [info.author]) + (info.isPython ? ["Python"] : [])).joined(separator: " · ")
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: info.name, text: detail, value: info.enabled, maximumNumberOfLines: 1, sectionId: self.section, style: .blocks, updated: { value in
                 args.toggle(info.id, value)
             }, action: {
@@ -211,10 +211,14 @@ func ayuGramOpenPluginSheet(context: AccountContext, info: AyuGramPluginInfo, pr
             TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})
         ]))
     }))
-    if info.enabled {
+    if info.enabled || info.launchFailed == true {
         items.append(ActionSheetButtonItem(title: i18n("Ayu.Plugins.Reload", locale), color: .accent, action: { [weak sheet] in
             sheet?.dismissAnimated()
-            AyuGramPluginManager.shared.reload(info.id)
+            if info.enabled {
+                AyuGramPluginManager.shared.reload(info.id)
+            } else {
+                AyuGramPluginManager.shared.setEnabled(info.id, true)
+            }
         }))
     }
     items.append(ActionSheetButtonItem(title: i18n("Ayu.Plugins.Delete", locale), color: .destructive, action: { [weak sheet] in
@@ -259,10 +263,29 @@ public func ayuGramPresentPluginInstall(context: AccountContext, package: AyuGra
     present(textAlertController(context: context, title: i18n(exists ? "Ayu.Plugins.UpdateTitle" : "Ayu.Plugins.InstallTitle", locale), text: lines.joined(separator: "\n"), actions: [
         TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
         TextAlertAction(type: .defaultAction, title: i18n(exists ? "Ayu.Plugins.Update" : "Ayu.Plugins.Install", locale), action: {
-            AyuGramPluginManager.shared.install(package)
-            completion?()
+            guard AyuGramPluginManager.shared.accountPeerId == context.account.peerId else { return }
+            AyuGramPluginManager.shared.install(package) { installed in
+                if installed {
+                    completion?()
+                } else {
+                    guard AyuGramPluginManager.shared.accountPeerId == context.account.peerId else { return }
+                    let failedToStart = AyuGramPluginManager.shared.plugins.contains { $0.id == package.info.id && $0.launchFailed == true }
+                    present(textAlertController(context: context, title: package.info.name, text: i18n(failedToStart ? "Ayu.Plugins.StartFailed" : "Ayu.Plugins.InstallFailed", locale), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]))
+                }
+            }
         })
     ]))
+}
+
+func ayuGramConfirmPluginScan(context: AccountContext, name: String, present: @escaping (ViewController) -> Void, skip: (() -> Void)? = nil, scan: @escaping () -> Void) {
+    let data = context.sharedContext.currentPresentationData.with { $0 }
+    let locale = data.strings.baseLanguageCode
+    var actions = [TextAlertAction(type: .genericAction, title: data.strings.Common_Cancel, action: {})]
+    if let skip {
+        actions.append(TextAlertAction(type: .genericAction, title: i18n("Ayu.Plugins.SkipScan", locale), action: skip))
+    }
+    actions.append(TextAlertAction(type: .defaultAction, title: i18n("Ayu.Plugins.Scan", locale), action: scan))
+    present(textAlertController(context: context, title: i18n("Ayu.Plugins.ScanConsentTitle", locale), text: i18n("Ayu.Plugins.ScanConsentText", locale) + "\n\n" + String(name.prefix(128)), actions: actions, actionLayout: .vertical))
 }
 
 public func ayuGramInstallPlugin(context: AccountContext, fileURL: URL, present: @escaping (ViewController) -> Void) {
@@ -270,13 +293,19 @@ public func ayuGramInstallPlugin(context: AccountContext, fileURL: URL, present:
     let locale = presentationData.strings.baseLanguageCode
     do {
         let package = try ayuGramReadPluginPackage(at: fileURL)
+        let unscanned = i18n("Ayu.Plugins.NotScanned", locale)
+        let skip = {
+            ayuGramPresentPluginInstall(context: context, package: package, notice: unscanned, present: present)
+        }
         guard let data = try? Data(contentsOf: fileURL), data.count <= 2 * 1024 * 1024 else {
-            ayuGramPresentPluginInstall(context: context, package: package, present: present)
+            skip()
             return
         }
-        AyuGramMarketClient.shared.scan(data: data, name: fileURL.lastPathComponent, completion: { scan in
-            ayuGramPresentPluginInstall(context: context, package: package, notice: scan.map { ayuGramMarketScanText($0, locale: locale) }, present: present)
-        })
+        ayuGramConfirmPluginScan(context: context, name: fileURL.lastPathComponent, present: present, skip: skip) {
+            AyuGramMarketClient.shared.scan(data: data, name: fileURL.lastPathComponent, completion: { scan in
+                ayuGramPresentPluginInstall(context: context, package: package, notice: scan.map { ayuGramMarketScanText($0, locale: locale) } ?? unscanned, present: present)
+            })
+        }
     } catch {
         present(textAlertController(context: context, title: nil, text: i18n("Ayu.Plugins.BadFile", locale), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]))
     }
@@ -291,16 +320,17 @@ public func ayuGramInstallPluginFromMessage(context: AccountContext, message: Me
     guard let file = message.media.first(where: { $0 is TelegramMediaFile }) as? TelegramMediaFile else {
         return
     }
-    let name = file.fileName ?? "plugin.js"
+    let name = ((file.fileName ?? "plugin.js") as NSString).lastPathComponent
+    guard !name.isEmpty, !name.utf8.contains(0) else { return }
     let _ = (context.account.postbox.mediaBox.resourceData(file.resource, option: .complete(waitUntilFetchStatus: false))
     |> filter { $0.complete }
     |> take(1)
     |> deliverOnMainQueue).startStandalone(next: { data in
         let target = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "-" + name)
-        try? FileManager.default.removeItem(at: target)
         guard (try? FileManager.default.copyItem(at: URL(fileURLWithPath: data.path), to: target)) != nil else {
             return
         }
+        defer { try? FileManager.default.removeItem(at: target) }
         ayuGramInstallPlugin(context: context, fileURL: target, present: present)
     })
     let _ = fetchedMediaResource(mediaBox: context.account.postbox.mediaBox, userLocation: .peer(message.id.peerId), userContentType: .file, reference: .media(media: .message(message: MessageReference(message), media: file), resource: file.resource)).startStandalone()
@@ -393,14 +423,19 @@ public func ayuGramPluginsController(context: AccountContext) -> ViewController 
                 return
             }
             URLSession.shared.downloadTask(with: url, completionHandler: { location, response, _ in
+                let component = (url.lastPathComponent as NSString).lastPathComponent
+                let name = component.isEmpty ? "plugin.js" : component
+                let target = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "-" + (ayuGramIsPluginFileName(name) ? name : name + ".js"))
+                let saved = location.map { temporary in
+                    !name.utf8.contains(0) && response?.url?.scheme?.lowercased() == "https" &&
+                    (response as? HTTPURLResponse)?.statusCode == 200 && (try? FileManager.default.moveItem(at: temporary, to: target)) != nil
+                } ?? false
                 DispatchQueue.main.async {
-                    guard let location, (response as? HTTPURLResponse)?.statusCode == 200 else {
+                    guard saved else {
                         presentImpl?(textAlertController(context: context, title: nil, text: i18n("Ayu.Plugins.BadFile", locale), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]))
                         return
                     }
-                    let name = url.lastPathComponent.isEmpty ? "plugin.js" : url.lastPathComponent
-                    let target = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "-" + (ayuGramIsPluginFileName(name) ? name : name + ".js"))
-                    try? FileManager.default.moveItem(at: location, to: target)
+                    defer { try? FileManager.default.removeItem(at: target) }
                     ayuGramInstallPlugin(context: context, fileURL: target, present: { next in
                         presentImpl?(next)
                     })

@@ -1,5 +1,11 @@
 import Foundation
 
+public enum AyuGramNotificationPolicy {
+    public static func allows(accountId: Int64, primaryId: Int64?, allAccounts: Bool) -> Bool {
+        return allAccounts || accountId == primaryId
+    }
+}
+
 public struct AyuGramPrivacySettings: Codable, Equatable {
     public var ghostMode = false
     public var antiRead = false
@@ -28,12 +34,14 @@ public struct AyuGramPrivacySettings: Codable, Equatable {
         self.messageHistory = try container.decodeIfPresent(Bool.self, forKey: .messageHistory) ?? true
     }
 
-    public var suppressRead: Bool { ghostMode || antiRead }
-    public var suppressOnline: Bool { ghostMode || antiOnline }
-    public var suppressTyping: Bool { ghostMode || antiTyping }
-    public var suppressRecording: Bool { ghostMode || antiRecording }
-    public var suppressUploading: Bool { ghostMode || antiUploading }
-    public var suppressStoryViews: Bool { ghostMode || storyPrivacy }
+    private var hasResolvedException = false
+    private var hideAll: Bool { ghostMode && !hasResolvedException }
+    public var suppressRead: Bool { hideAll || antiRead }
+    public var suppressOnline: Bool { hideAll || antiOnline }
+    public var suppressTyping: Bool { hideAll || antiTyping }
+    public var suppressRecording: Bool { hideAll || antiRecording }
+    public var suppressUploading: Bool { hideAll || antiUploading }
+    public var suppressStoryViews: Bool { hideAll || storyPrivacy }
 
     public func applying(_ exception: AyuGramGhostException) -> AyuGramPrivacySettings {
         var result = self
@@ -43,6 +51,7 @@ public struct AyuGramPrivacySettings: Codable, Equatable {
         result.antiRecording = self.suppressRecording && exception.hideRecording
         result.antiUploading = self.suppressUploading && exception.hideUploading
         result.storyPrivacy = self.suppressStoryViews && exception.hideStories
+        result.hasResolvedException = true
         result.ghostMode = self.ghostMode && result.antiRead && result.antiOnline && result.antiTyping
         result.messageHistory = exception.saveDeleted
         return result
@@ -102,6 +111,7 @@ public final class AyuGramSettings {
     private let ghostExceptionsKey = "swiftgram.ayuGram.ghostExceptions.v1"
     private var ghostExceptionsCache: [Int64: AyuGramGhostException]?
     private var activeGhostPeers: [Int64] = []
+    private var ghostLaunchPeer: Int64?
 
     public init(defaults: UserDefaults = .standard, shared: UserDefaults? = nil) {
         self.defaults = defaults
@@ -113,6 +123,11 @@ public final class AyuGramSettings {
         defer { lock.unlock() }
         let value = readSnapshot()
         if let peerId = activeGhostPeers.last, let exception = readGhostExceptions()[peerId] {
+            if value.ghostMode && ghostLaunchPeer == peerId {
+                var protected = value
+                protected.messageHistory = exception.saveDeleted
+                return protected
+            }
             return value.applying(exception)
         }
         return value
@@ -177,10 +192,20 @@ public final class AyuGramSettings {
         NotificationCenter.default.post(name: Self.didChange, object: self)
     }
 
+    public func openWithGhostMode() {
+        update { settings in
+            settings.ghostMode = true
+            ghostLaunchPeer = activeGhostPeers.last
+        }
+    }
+
     public func enterGhostChat(peerId: Int64) {
         lock.lock()
         let exceptions = readGhostExceptions()
         let previous = activeGhostPeers.last
+        if previous != peerId {
+            ghostLaunchPeer = nil
+        }
         activeGhostPeers.removeAll(where: { $0 == peerId })
         activeGhostPeers.append(peerId)
         if activeGhostPeers.count > 16 {
@@ -197,6 +222,9 @@ public final class AyuGramSettings {
         lock.lock()
         let exceptions = readGhostExceptions()
         let wasActive = activeGhostPeers.last == peerId
+        if ghostLaunchPeer == peerId {
+            ghostLaunchPeer = nil
+        }
         activeGhostPeers.removeAll(where: { $0 == peerId })
         let affected = wasActive && (exceptions[peerId] != nil || activeGhostPeers.last.flatMap { exceptions[$0] } != nil)
         lock.unlock()
@@ -228,6 +256,9 @@ public final class AyuGramSettings {
         lock.lock()
         var value = readSnapshot()
         transform(&value)
+        if !value.ghostMode {
+            ghostLaunchPeer = nil
+        }
         if let data = try? JSONEncoder().encode(value) {
             defaults.set(data, forKey: key)
             shared?.set(data, forKey: key)

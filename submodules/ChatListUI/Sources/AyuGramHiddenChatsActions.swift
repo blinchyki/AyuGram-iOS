@@ -21,9 +21,12 @@ private func ayuHiddenToast(context: AccountContext, text: String, undoText: Str
     }))
 }
 
-private func ayuApplyHide(context: AccountContext, peerId: EnginePeer.Id, phraseId: String, wasMuted: Bool, present: @escaping (ViewController) -> Void) {
+private func ayuApplyHide(context: AccountContext, peerId: EnginePeer.Id, under destination: AyuGramHiddenChats.Destination, wasMuted: Bool, present: @escaping (ViewController) -> Void) {
     let locale = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
-    AyuGramHiddenChats.shared.hide(peerId: peerId.toInt64(), phraseId: phraseId, wasMuted: wasMuted)
+    guard AyuGramHiddenChats.shared.hide(peerId: peerId.toInt64(), under: destination, wasMuted: wasMuted) else {
+        ayuHiddenToast(context: context, text: i18n("Ayu.Hidden.WrongPhrase", locale), undoText: nil, present: present)
+        return
+    }
     if !wasMuted {
         let _ = context.engine.peers.updatePeerMuteSetting(peerId: peerId, threadId: nil, muteInterval: Int32.max).startStandalone()
     }
@@ -39,25 +42,21 @@ func ayuGramHideChat(context: AccountContext, peerId: EnginePeer.Id, wasMuted: B
             TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
             TextAlertAction(type: .defaultAction, title: i18n("Ayu.Hidden.Setup", locale), action: {
                 ayuGramPromptNewHiddenPhrase(context: context, present: present, completion: { phraseId in
-                    ayuApplyHide(context: context, peerId: peerId, phraseId: phraseId, wasMuted: wasMuted, present: present)
+                    ayuApplyHide(context: context, peerId: peerId, under: .revealed(phraseId), wasMuted: wasMuted, present: present)
                 })
             })
         ]))
         return
     }
     if let revealed = phrases.first(where: { $0.revealed }), phrases.filter({ $0.revealed }).count == 1 {
-        ayuApplyHide(context: context, peerId: peerId, phraseId: revealed.id, wasMuted: wasMuted, present: present)
+        ayuApplyHide(context: context, peerId: peerId, under: .revealed(revealed.id), wasMuted: wasMuted, present: present)
         return
     }
     present(promptController(context: context, text: i18n("Ayu.Hidden.EnterPhrase", locale), value: "", placeholder: i18n("Ayu.Hidden.PhrasePlaceholder", locale), characterLimit: 128, apply: { value in
         guard let value else {
             return
         }
-        guard let phraseId = AyuGramHiddenChats.shared.match(value) else {
-            ayuHiddenToast(context: context, text: i18n("Ayu.Hidden.WrongPhrase", locale), undoText: nil, present: present)
-            return
-        }
-        ayuApplyHide(context: context, peerId: peerId, phraseId: phraseId, wasMuted: wasMuted, present: present)
+        ayuApplyHide(context: context, peerId: peerId, under: .phrase(value), wasMuted: wasMuted, present: present)
     }))
 }
 
@@ -94,13 +93,13 @@ public func ayuGramPresentHiddenRevealed(context: AccountContext, present: @esca
 }
 
 func ayuGramCheckHiddenPhrase(context: AccountContext, text: String, present: @escaping (ViewController) -> Void, dismissSearch: @escaping () -> Void) -> Bool {
-    guard !AyuGramHiddenChats.shared.phrases.isEmpty, let phraseId = AyuGramHiddenChats.shared.match(text) else {
+    guard AyuGramHiddenChats.shared.reveal(matching: text) else {
         return false
     }
-    AyuGramHiddenChats.shared.reveal(id: phraseId)
     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     DispatchQueue.main.async {
         dismissSearch()
+        guard AyuGramHiddenChats.shared.isRevealing else { return }
         ayuGramPresentHiddenRevealed(context: context, present: present)
     }
     return true

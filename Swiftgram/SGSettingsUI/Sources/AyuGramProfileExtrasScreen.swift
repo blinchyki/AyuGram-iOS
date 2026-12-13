@@ -186,6 +186,7 @@ private enum AyuProfileExtrasToggle: Equatable {
     case showBubbles
     case hideReal
     case nowPlaying
+    case blurFromAvatar
 }
 
 private enum AyuProfileExtrasAction: Equatable {
@@ -990,24 +991,27 @@ private func ayuProfileExtrasEntries(data: PresentationData, model: AyuProfileEx
     entries.append(.footer(id: 617, section: .nowPlaying, text: s("Ayu.ProfileExtras.NowPlayingInfo")))
 
     if fullEditing {
+        let style = model.style
+        let mediaEnabled = editable && !style.usesAvatarBlur
+        let hasMainMedia = model.saved?.background != nil && !style.usesAvatarBlur
         entries.append(.header(id: 620, section: .background, text: s("Ayu.ProfileExtras.BackgroundSection")))
         if let mediaStatus = model.mediaStatus {
             entries.append(.status(id: 621, section: .background, symbol: "arrow.up.circle.fill", title: mediaStatus, label: ""))
-        } else if let background = model.saved?.background {
+        } else if let background = model.saved?.background, !style.usesAvatarBlur {
             entries.append(.status(id: 621, section: .background, symbol: background.isVideo ? "video.fill" : "photo.fill", title: s("Ayu.ProfileExtras.CurrentBackground"), label: s(background.isVideo ? "Ayu.ProfileExtras.Video" : "Ayu.ProfileExtras.Photo")))
         }
-        entries.append(.action(id: 622, section: .background, key: .choosePhoto, symbol: "photo.on.rectangle", title: s("Ayu.ProfileExtras.ChoosePhoto"), enabled: editable))
-        entries.append(.action(id: 623, section: .background, key: .chooseVideo, symbol: "video.badge.plus", title: s("Ayu.ProfileExtras.ChooseVideo"), enabled: editable))
-        if model.saved?.background != nil {
+        entries.append(.action(id: 622, section: .background, key: .choosePhoto, symbol: "photo.on.rectangle", title: s("Ayu.ProfileExtras.ChoosePhoto"), enabled: mediaEnabled))
+        entries.append(.action(id: 623, section: .background, key: .chooseVideo, symbol: "video.badge.plus", title: s("Ayu.ProfileExtras.ChooseVideo"), enabled: mediaEnabled))
+        if hasMainMedia {
             entries.append(.destructive(id: 624, section: .background, key: .removeBackground, title: s("Ayu.ProfileExtras.RemoveBackground"), enabled: editable))
         }
-        entries.append(.footer(id: 625, section: .background, text: s("Ayu.ProfileExtras.BackgroundInfo")))
-        if model.saved?.background != nil {
+        entries.append(.toggle(id: 625, section: .background, key: .blurFromAvatar, symbol: "person.crop.circle.fill", title: s("Ayu.ProfileExtras.BlurFromAvatar"), value: style.usesAvatarBlur, enabled: editable))
+        entries.append(.footer(id: 626, section: .background, text: s(style.usesAvatarBlur ? "Ayu.ProfileExtras.BlurFromAvatarInfo" : "Ayu.ProfileExtras.BackgroundInfo")))
+        if hasMainMedia {
             entries.append(.header(id: 630, section: .brightness, text: s("Ayu.ProfileExtras.Brightness")))
             entries.append(.brightness(id: 631, value: Int32(((model.brightness + 1.0) * 50.0).rounded()), enabled: editable))
             entries.append(.footer(id: 632, section: .brightness, text: s("Ayu.ProfileExtras.BrightnessInfo")))
         }
-        let style = model.style
         func hexLabel(_ value: UInt32?) -> String {
             guard let value else {
                 return s("Ayu.ProfileStyle.Auto")
@@ -1017,21 +1021,22 @@ private func ayuProfileExtrasEntries(data: PresentationData, model: AyuProfileEx
         entries.append(.header(id: 640, section: .style, text: s("Ayu.ProfileStyle.Section")))
         entries.append(.color(id: 641, section: .style, key: .chooseAccent, symbol: "paintbrush.fill", title: s("Ayu.ProfileStyle.Accent"), color: style.accent, label: hexLabel(style.accent), enabled: editable))
         entries.append(.color(id: 642, section: .style, key: .choosePlate, symbol: "rectangle.fill", title: s("Ayu.ProfileStyle.Plate"), color: style.plate, label: hexLabel(style.plate), enabled: editable))
-        entries.append(.color(id: 643, section: .style, key: .editTopGradient, symbol: "paintpalette.fill", title: s("Ayu.ProfileStyle.TopGradient"), color: style.top?.sorted.first?.0, label: s(style.top == nil ? "Ayu.ProfileStyle.GradientOff" : "Ayu.ProfileStyle.GradientOn"), enabled: editable))
+        entries.append(.color(id: 643, section: .style, key: .editTopGradient, symbol: "paintpalette.fill", title: s("Ayu.ProfileStyle.TopGradient"), color: style.top?.sorted.first?.0, label: s(style.top == nil || style.usesAvatarBlur ? "Ayu.ProfileStyle.GradientOff" : "Ayu.ProfileStyle.GradientOn"), enabled: mediaEnabled))
         entries.append(.action(id: 644, section: .style, key: .layoutPresets, symbol: "square.grid.2x2.fill", title: s("Ayu.Designer.Presets"), enabled: editable))
-        if !style.isStandard {
+        if style != AyuGramProfileDesigner.resetStyle(style) {
             entries.append(.destructive(id: 645, section: .style, key: .resetStyle, title: s("Ayu.ProfileStyle.Reset"), enabled: editable))
         }
         entries.append(.footer(id: 646, section: .style, text: s("Ayu.ProfileStyle.Info") + "\n\n" + s("Ayu.ProfileStyle.GradientInfo")))
         entries.append(.header(id: 647, section: .opacity, text: s("Ayu.ProfileStyle.Opacity") + " · \(Int((style.opacity * 100.0).rounded()))%"))
         entries.append(.slider(id: 648, section: .opacity, key: .opacity, value: Int32((style.opacity * 100.0).rounded()), enabled: editable))
 
+        let listMode = style.effectiveListMode
         entries.append(.header(id: 650, section: .listBackground, text: s("Ayu.ProfileStyle.ListSection")))
-        entries.append(.choice(id: 651, section: .listBackground, key: .listNone, symbol: "rectangle.slash", title: s("Ayu.ProfileStyle.ListNone"), selected: style.list == .none, enabled: editable))
-        entries.append(.choice(id: 652, section: .listBackground, key: .listExtend, symbol: "arrow.up.and.down.square.fill", title: s("Ayu.ProfileStyle.ListExtend"), selected: style.list == .extend, enabled: editable && model.saved?.background != nil))
-        entries.append(.choice(id: 653, section: .listBackground, key: .listAmbient, symbol: "light.max", title: s("Ayu.ProfileStyle.ListAmbient"), selected: style.list == .ambient, enabled: editable && model.saved?.background != nil))
-        entries.append(.choice(id: 654, section: .listBackground, key: .listMedia, symbol: "photo.stack.fill", title: s("Ayu.ProfileStyle.ListMedia"), selected: style.list == .media, enabled: editable))
-        entries.append(.choice(id: 655, section: .listBackground, key: .listGradient, symbol: "paintpalette.fill", title: s("Ayu.ProfileStyle.ListGradient"), selected: style.list == .gradient, enabled: editable))
+        entries.append(.choice(id: 651, section: .listBackground, key: .listNone, symbol: "rectangle.slash", title: s("Ayu.ProfileStyle.ListNone"), selected: listMode == .none, enabled: editable))
+        entries.append(.choice(id: 652, section: .listBackground, key: .listExtend, symbol: "arrow.up.and.down.square.fill", title: s("Ayu.ProfileStyle.ListExtend"), selected: listMode == .extend, enabled: editable && hasMainMedia))
+        entries.append(.choice(id: 653, section: .listBackground, key: .listAmbient, symbol: "light.max", title: s("Ayu.ProfileStyle.ListAmbient"), selected: listMode == .ambient, enabled: editable && hasMainMedia))
+        entries.append(.choice(id: 654, section: .listBackground, key: .listMedia, symbol: "photo.stack.fill", title: s("Ayu.ProfileStyle.ListMedia"), selected: listMode == .media, enabled: editable))
+        entries.append(.choice(id: 655, section: .listBackground, key: .listGradient, symbol: "paintpalette.fill", title: s("Ayu.ProfileStyle.ListGradient"), selected: listMode == .gradient, enabled: editable))
         if style.list == .gradient {
             entries.append(.action(id: 656, section: .listBackground, key: .editBottomGradient, symbol: "slider.horizontal.3", title: s("Ayu.ProfileStyle.EditGradient"), enabled: editable))
         }
@@ -1046,7 +1051,7 @@ private func ayuProfileExtrasEntries(data: PresentationData, model: AyuProfileEx
             entries.append(.destructive(id: 660, section: .listBackground, key: .removeListBackground, title: s("Ayu.ProfileStyle.ListRemove"), enabled: editable))
         }
         entries.append(.footer(id: 661, section: .listBackground, text: s("Ayu.ProfileStyle.ListInfo")))
-        if style.list != .none && style.list != .gradient {
+        if listMode != .none && listMode != .gradient {
             entries.append(.header(id: 662, section: .blur, text: s("Ayu.ProfileStyle.Blur") + " · \(Int((style.blur * 100.0).rounded()))%"))
             entries.append(.slider(id: 663, section: .blur, key: .blur, value: Int32((style.blur * 100.0).rounded()), enabled: editable))
         }
@@ -1589,6 +1594,10 @@ public func ayuGramProfileExtrasController(context: AccountContext) -> ViewContr
             if AyuGramVariant.isCustom {
                 model.bubbles = value
             }
+        case .blurFromAvatar:
+            if AyuGramVariant.isCustom {
+                model.style.usesAvatarBlur = value
+            }
         case .showBubbles:
             AyuGramProfileRelay.bubblesEnabled = value
         case .hideReal:
@@ -1612,15 +1621,10 @@ public func ayuGramProfileExtrasController(context: AccountContext) -> ViewContr
             load()
         case .verify:
             startVerification()
-        case .choosePhoto:
-            if AyuGramVariant.isCustom {
+        case .choosePhoto, .chooseVideo:
+            if AyuGramVariant.isCustom && !model.style.usesAvatarBlur {
                 holder.pickingSlot = .main
-                holder.picker.choose(video: false)
-            }
-        case .chooseVideo:
-            if AyuGramVariant.isCustom {
-                holder.pickingSlot = .main
-                holder.picker.choose(video: true)
+                holder.picker.choose(video: action == .chooseVideo)
             }
         case .chooseListPhoto, .chooseListVideo:
             if AyuGramVariant.isCustom {
@@ -1658,10 +1662,11 @@ public func ayuGramProfileExtrasController(context: AccountContext) -> ViewContr
             for preset in AyuGramProfileDesigner.presets {
                 let localized = i18n(preset.titleKey, locale)
                 let title = localized == preset.titleKey ? preset.fallbackTitle : localized
-                let isCurrent = (model.style.layout ?? [:]) == preset.layout
+                let layout = preset.applying(to: model.style.layout ?? [:])
+                let isCurrent = (model.style.layout ?? [:]) == layout
                 items.append(ActionSheetButtonItem(title: (isCurrent ? "✓ " : "") + title, color: .accent, action: { [weak sheet] in
                     sheet?.dismissAnimated()
-                    model.style.layout = preset.layout.isEmpty ? nil : preset.layout
+                    model.style.layout = layout.isEmpty ? nil : layout
                     changed()
                 }))
             }
@@ -1671,7 +1676,7 @@ public func ayuGramProfileExtrasController(context: AccountContext) -> ViewContr
             ])
             presentControllerImpl?(sheet)
         case .resetStyle:
-            model.style = AyuGramProfileStyle.standard
+            model.style = AyuGramProfileDesigner.resetStyle(model.style)
             changed()
         case .removeListBackground:
             confirm(text: i18n("Ayu.ProfileStyle.ListRemoveConfirm", locale), action: i18n("Ayu.ProfileStyle.ListRemove", locale), perform: {

@@ -17,7 +17,8 @@ import ContextUI
 import BuildConfig
 import AppBundle
 
-private let crashReportBot = "iOSCrashReportsBot"
+private let crashReportRecipientUsername = "distressedx2x"
+private let crashReportRecipientId: Int64 = 1272887902
 private let crashReportWorkQueue = DispatchQueue(label: "org.telegram.crash-report-ui", qos: .utility)
 
 private struct CrashReportItemTag: ItemListItemTag {
@@ -154,7 +155,7 @@ private final class CrashReportActions {
         guard self.canPresent, let sourceNode = self.reportNode(report.id) else { return }
         let data = self.sharedContext.currentPresentationData.with { $0 }
         let items: [ContextMenuItem] = [
-            .action(ContextMenuActionItem(text: "Send to Telegram Team", icon: { theme in
+            .action(ContextMenuActionItem(text: "Send to @\(crashReportRecipientUsername)", icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.contextMenu.primaryColor)
             }, action: { controller, _ in
                 controller?.dismiss(completion: {
@@ -231,7 +232,7 @@ private final class CrashReportActions {
             let progress = OverlayStatusController(theme: self.sharedContext.currentPresentationData.with { $0 }.theme, type: .loading(cancelled: nil))
             self.progress = progress
             self.present(progress)
-            self.enqueue(report, context: context, peerId: peer.id, threadId: threadId, toTelegramTeam: false)
+            self.enqueue(report, context: context, peerId: peer.id, threadId: threadId, toCrashReportRecipient: false)
         }
         self.push(controller)
     }
@@ -256,7 +257,7 @@ private final class CrashReportActions {
                 sender += " (@\(username))"
             }
             // Reset before showing the confirmation so dismissing it by tapping outside is harmless.
-            self.show(textAlertController(sharedContext: self.sharedContext, title: "Send Crash Log?", text: "From: \(sender)\n\nThe archive includes the crash diagnostic and stack addresses. You can review it in View Log.", actions: [
+            self.show(textAlertController(sharedContext: self.sharedContext, title: "Send Crash Log?", text: "From: \(sender)\nTo: @\(crashReportRecipientUsername)\n\nThe archive includes the crash diagnostic and stack addresses. You can review it in View Log.", actions: [
                 TextAlertAction(type: .genericAction, title: self.sharedContext.currentPresentationData.with { $0 }.strings.Common_Cancel, action: {}),
                 TextAlertAction(type: .defaultAction, title: "Send", action: { self.send(report, context: context) })
             ]))
@@ -269,7 +270,7 @@ private final class CrashReportActions {
         let progress = OverlayStatusController(theme: self.sharedContext.currentPresentationData.with { $0 }.theme, type: .loading(cancelled: nil))
         self.progress = progress
         self.present(progress)
-        let resolution = context.engine.peers.resolvePeerByName(name: crashReportBot, referrer: nil)
+        let resolution = context.engine.peers.resolvePeerByName(name: crashReportRecipientUsername, referrer: nil)
         |> mapToSignal { result -> Signal<EnginePeer?, NoError> in
             if case let .result(peer) = result { return .single(peer) }
             return .complete()
@@ -279,9 +280,9 @@ private final class CrashReportActions {
         |> deliverOnMainQueue
         self.disposable.set(resolution.start(next: { [weak self] peer in
             guard let self else { return }
-            guard let peer, case let .user(user) = peer, user.botInfo != nil else {
+            guard let peer, case let .user(user) = peer, user.botInfo == nil, peer.id.id._internalGetInt64Value() == crashReportRecipientId else {
                 self.finishSending()
-                self.alert("Could Not Find Crash Log Bot", "Check your connection and try again. The log remains saved on this device.")
+                self.alert("Could Not Verify Crash Log Recipient", "Could not verify @\(crashReportRecipientUsername). The log remains saved on this device.")
                 return
             }
             // Cached resolution can complete synchronously. Install the next phase after
@@ -299,14 +300,14 @@ private final class CrashReportActions {
             guard let self else { return }
             if case .known(true) = blocked {
                 self.finishSending()
-                self.alert("Crash Log Bot Is Blocked", "Open @\(crashReportBot) and unblock it before sending the log.")
+                self.alert("Crash Log Recipient Is Blocked", "Open @\(crashReportRecipientUsername) and unblock the account before sending the log.")
                 return
             }
-            self.enqueue(report, context: context, peerId: peerId, threadId: nil, toTelegramTeam: true)
+            self.enqueue(report, context: context, peerId: peerId, threadId: nil, toCrashReportRecipient: true)
         }))
     }
 
-    private func enqueue(_ report: CrashReport, context: AccountContext, peerId: EnginePeer.Id, threadId: Int64?, toTelegramTeam: Bool) {
+    private func enqueue(_ report: CrashReport, context: AccountContext, peerId: EnginePeer.Id, threadId: Int64?, toCrashReportRecipient: Bool) {
         crashReportWorkQueue.async { [self] in
             let archive = Result { try crashReportArchive(report) }
             DispatchQueue.main.async { [self] in
@@ -325,7 +326,7 @@ private final class CrashReportActions {
                             self.alert("Could Not Queue Log", "Please try again. The log remains saved on this device.")
                             return
                         }
-                        self.show(UndoOverlayController(presentationData: self.sharedContext.currentPresentationData.with { $0 }, content: .succeed(text: toTelegramTeam ? "Thank you for helping make Telegram better!" : "Log shared", timeout: nil, customUndoText: nil), action: { _ in
+                        self.show(UndoOverlayController(presentationData: self.sharedContext.currentPresentationData.with { $0 }, content: .succeed(text: toCrashReportRecipient ? "Queued for @\(crashReportRecipientUsername)" : "Log shared", timeout: nil, customUndoText: nil), action: { _ in
                             return false
                         }))
                     }))
@@ -489,7 +490,7 @@ public func setupCrashReportPrompt(context: AccountContext, isInternalBuild: Boo
         let pending = reports.filter { !$0.wasPresented }
         guard !pending.isEmpty else { return }
         didPresent = true
-        let controller = textAlertController(sharedContext: context.sharedContext, title: "New Crash Log Available", text: "The app closed unexpectedly.\n\nWould you like to send a crash log to help us fix the issue?", actions: [
+        let controller = textAlertController(sharedContext: context.sharedContext, title: "New Crash Log Available", text: "The app closed unexpectedly.\n\nWould you like to send a crash log to the AyuGram developer @\(crashReportRecipientUsername)? The archive includes the crash diagnostic and stack addresses.", actions: [
             TextAlertAction(type: .genericAction, title: "Not Now", action: {}),
             TextAlertAction(type: .defaultAction, title: "Send Log", action: {
                 actions.send(pending[0], context: context)

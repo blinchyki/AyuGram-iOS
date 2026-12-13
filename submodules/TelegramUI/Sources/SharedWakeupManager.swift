@@ -9,6 +9,7 @@ import AccountContext
 import UniversalMediaPlayer
 import TelegramAudio
 import TelegramPresentationData
+import TelegramUIPreferences
 import SGSimpleSettings
 
 private struct AccountTasks {
@@ -72,6 +73,8 @@ public final class SharedWakeupManager {
     private let presentationData: () -> PresentationData?
     
     private var inForeground: Bool = false
+    private var presenceReady = false
+    private var presenceReadyDisposable: Disposable?
     private var hasActiveAudioSession: Bool = false
     private var ayuKeepAlive: AyuGramKeepAlive?
     private var ayuKeepAliveActive: Bool = false
@@ -116,7 +119,7 @@ public final class SharedWakeupManager {
     private var backgroundStoryProcessingTaskCancellationRequestedByApp: Bool = false
     private var pendingBackgroundStoryProcessingTaskTimer: SwiftSignalKit.Timer?
 
-    public init(beginBackgroundTask: @escaping (String, @escaping () -> Void) -> UIBackgroundTaskIdentifier?, endBackgroundTask: @escaping (UIBackgroundTaskIdentifier) -> Void, backgroundTimeRemaining: @escaping () -> Double, acquireIdleExtension: @escaping () -> Disposable?, activeAccounts: Signal<(primary: Account?, accounts: [(AccountRecordId, Account)]), NoError>, liveLocationPolling: Signal<AccountRecordId?, NoError>, watchTasks: Signal<AccountRecordId?, NoError>, inForeground: Signal<Bool, NoError>, hasActiveAudioSession: Signal<Bool, NoError>, notificationManager: SharedNotificationManager?, mediaManager: MediaManager, callManager: PresentationCallManager?, accountUserInterfaceInUse: @escaping (AccountRecordId) -> Signal<Bool, NoError>, presentationData: @escaping () -> PresentationData?) {
+    public init(beginBackgroundTask: @escaping (String, @escaping () -> Void) -> UIBackgroundTaskIdentifier?, endBackgroundTask: @escaping (UIBackgroundTaskIdentifier) -> Void, backgroundTimeRemaining: @escaping () -> Double, acquireIdleExtension: @escaping () -> Disposable?, activeAccounts: Signal<(primary: Account?, accounts: [(AccountRecordId, Account)]), NoError>, liveLocationPolling: Signal<AccountRecordId?, NoError>, watchTasks: Signal<AccountRecordId?, NoError>, inForeground: Signal<Bool, NoError>, presenceReady: Signal<Bool, NoError>, hasActiveAudioSession: Signal<Bool, NoError>, notificationManager: SharedNotificationManager?, mediaManager: MediaManager, callManager: PresentationCallManager?, accountUserInterfaceInUse: @escaping (AccountRecordId) -> Signal<Bool, NoError>, presentationData: @escaping () -> PresentationData?, notificationSettings: @escaping () -> InAppNotificationSettings) {
         assert(Queue.mainQueue().isCurrent())
         
         self.beginBackgroundTask = beginBackgroundTask
@@ -132,7 +135,7 @@ public final class SharedWakeupManager {
             self.ayuKeepAliveActive = value
             self.checkTasks()
         })
-        let ayuNotifier = AyuGramBackgroundNotifier(presentationData: presentationData)
+        let ayuNotifier = AyuGramBackgroundNotifier(presentationData: presentationData, notificationSettings: notificationSettings)
         self.ayuNotifier = ayuNotifier
         self.ayuNotifierDisposable = (activeAccounts
         |> deliverOnMainQueue).startStrict(next: { [weak ayuNotifier] primary, accounts in
@@ -164,6 +167,16 @@ public final class SharedWakeupManager {
         })
         #endif
         
+        self.presenceReadyDisposable = (presenceReady
+        |> distinctUntilChanged
+        |> deliverOnMainQueue).startStrict(next: { [weak self] ready in
+            guard let self else { return }
+            self.presenceReady = ready
+            for (account, primary, _) in self.accountsAndTasks {
+                account.shouldKeepOnlinePresence.set(.single(primary && self.inForeground && ready))
+            }
+        })
+
         self.inForegroundDisposable = (inForeground
         |> deliverOnMainQueue).startStrict(next: { [weak self] value in
             guard let strongSelf = self else {
@@ -393,6 +406,7 @@ public final class SharedWakeupManager {
     deinit {
         self.accountSettingsDisposable?.dispose()
         self.inForegroundDisposable?.dispose()
+        self.presenceReadyDisposable?.dispose()
         self.hasActiveAudioSessionDisposable?.dispose()
         self.ayuNotifierDisposable?.dispose()
         self.tasksDisposable?.dispose()
@@ -1187,7 +1201,7 @@ public final class SharedWakeupManager {
                     account.shouldBeServiceTaskMaster.set(.single(.never))
                 }
                 account.shouldExplicitelyKeepWorkerConnections.set(.single(tasks.backgroundAudio || tasks.backgroundLocation || tasks.importantTasks.pendingStoryCount != 0 || tasks.importantTasks.pendingMessageCount != 0))
-                account.shouldKeepOnlinePresence.set(.single(primary && self.inForeground))
+                account.shouldKeepOnlinePresence.set(.single(primary && self.inForeground && self.presenceReady))
                 account.applicationInForeground.set(.single(self.inForeground))
                 account.shouldKeepBackgroundDownloadConnections.set(.single(tasks.backgroundDownloads))
             }

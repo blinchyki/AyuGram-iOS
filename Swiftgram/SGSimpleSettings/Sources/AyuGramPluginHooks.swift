@@ -49,6 +49,6 @@ public enum AyuGramPluginSendDecision {
 }
 
 public enum AyuGramPluginHooks {
-    public static var beforeSend: ((Int64, String) -> AyuGramPluginSendDecision)?
-    public static var didSend: ((Int64, String) -> Void)?
+    public static var beforeSend: ((Int64, Int64, String) -> AyuGramPluginSendDecision)?
+    public static var didSend: ((Int64, Int64, String) -> Void)?
 }

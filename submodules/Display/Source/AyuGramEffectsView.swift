@@ -29,6 +29,66 @@ private struct AyuGramFlake {
     var alpha: Float
     var twinkle: CGFloat
     var lastSway: CGFloat
+
+    var clearance: CGFloat {
+        return max(10.0, self.size)
+    }
+
+    func hasExited(_ size: CGSize, directed: Bool) -> Bool {
+        if directed {
+            let padding = self.clearance
+            return self.x < -padding || self.x > size.width + padding || self.y < -padding || self.y > size.height + padding
+        }
+        return self.y > size.height + 30.0 || self.x < -60.0 || self.x > size.width + 60.0
+    }
+}
+
+private struct AyuGramParticleDirection: Equatable {
+    let x: CGFloat
+    let y: CGFloat
+    let rainRotation: CGFloat
+
+    init?(_ bearing: Double?) {
+        guard let bearing, bearing.isFinite else { return nil }
+        let radians = CGFloat(bearing.truncatingRemainder(dividingBy: 360.0)) * .pi / 180.0
+        let dx = sin(radians)
+        let dy = -cos(radians)
+        self.x = abs(dx) < 0.000001 ? 0.0 : dx
+        self.y = abs(dy) < 0.000001 ? 0.0 : dy
+        self.rainRotation = radians - .pi
+    }
+
+    func move(_ flake: inout AyuGramFlake, distance: CGFloat, sway: CGFloat) {
+        let lateral = min(distance * 0.35, max(-distance * 0.35, sway))
+        flake.x += distance * self.x + lateral * self.y
+        flake.y += distance * self.y - lateral * self.x
+    }
+
+    func entry(size: CGSize, padding: CGFloat, fraction: CGFloat) -> CGPoint {
+        let side = abs(self.x) * size.height
+        let end = abs(self.y) * size.width
+        let offset = (side + end) * fraction
+        if self.y == 0.0 || offset < side {
+            return CGPoint(x: self.x > 0.0 ? -padding : size.width + padding, y: offset / abs(self.x))
+        }
+        return CGPoint(x: (offset - side) / abs(self.y), y: self.y > 0.0 ? -padding : size.height + padding)
+    }
+}
+
+private struct AyuGramParticleTiming {
+    private var lastTarget: TimeInterval?
+
+    static func range(maximum: Int, lowPower: Bool) -> CAFrameRateRange {
+        let target = Float(min(lowPower ? 30 : 60, maximum))
+        return CAFrameRateRange(minimum: min(target, target <= 30.0 ? 20.0 : 30.0), maximum: target, preferred: target)
+    }
+
+    mutating func delta(timestamp: TimeInterval, target: TimeInterval) -> CGFloat {
+        let elapsed = target - (self.lastTarget ?? timestamp)
+        guard elapsed.isFinite, elapsed > 0.0 else { return 0.0 }
+        self.lastTarget = target
+        return CGFloat(min(elapsed, 0.1))
+    }
 }
 
 private struct AyuGramIcicle {
@@ -242,6 +302,8 @@ public final class AyuGramEffectsView: UIView {
     private var flakeLayers: [CALayer] = []
     private var flakeVariants: [Int] = []
     private var flakeKinds: [Int32] = []
+    private var needsRainTransform = false
+    private var particleDirection: AyuGramParticleDirection?
     private var kindImages: [Int32: [CGImage]] = [:]
     private var currentSecond: Int32 = -1
     private var snowSettles = true
@@ -258,7 +320,7 @@ public final class AyuGramEffectsView: UIView {
     private var settleCounter = 0
     private var frontTimer: CGFloat = 0.0
     private var chunks: [AyuGramChunk] = []
-    private var lastTimestamp: CFTimeInterval = 0.0
+    private var timing = AyuGramParticleTiming()
     private var time: CGFloat = 0.0
     private var showsParticles = false
     private var showsPiles = false
@@ -401,17 +463,19 @@ public final class AyuGramEffectsView: UIView {
         let hasSize = size.width > 0.0 && size.height > 0.0
         let active = hasSize && self.window != nil && !self.isPaused
         self.showsParticles = active && state.particles
+        self.setParticleDirection(state.particleDirection)
         let second: Int32 = state.secondKind == state.kind ? -1 : state.secondKind
         let settling: Set<Int32> = [0, 1, 2, 4]
-        self.showsPiles = self.showsParticles && state.drift && (settling.contains(state.kind) || settling.contains(second))
+        self.showsPiles = self.showsParticles && state.drift && (self.particleDirection?.y ?? 1.0) > 0.0 && (settling.contains(state.kind) || settling.contains(second))
         self.snowSettles = state.kind == 0 || state.kind == 1 || second == 0 || second == 1
 
+        let limited = active && AyuGramThermalBudget.limitsFrameRate
         if self.showsParticles {
             let rawCount = AyuGramEffectsView.flakeCount(kind: state.kind, amount: state.amount)
-            let count = AyuGramThermalBudget.limitsFrameRate ? max(3, rawCount / 2) : rawCount
+            let count = limited ? max(3, rawCount / 2) : rawCount
             if state.kind != self.currentKind || second != self.currentSecond || count != self.currentCount || state.size != self.currentSize {
                 self.currentSize = state.size
-                self.rebuildFlakes(kind: state.kind, second: second, count: count, size: size)
+                self.rebuildFlakes(kind: state.kind, second: second, count: count, amount: state.amount, size: size)
             }
         } else if !self.flakes.isEmpty {
             self.removeFlakes()
@@ -435,7 +499,9 @@ public final class AyuGramEffectsView: UIView {
         let running = self.showsParticles || self.showsPiles || !self.chunks.isEmpty
         self.isHidden = !running
         if running && active {
-            let range = AyuGramThermalBudget.limitsFrameRate ? CAFrameRateRange(minimum: 20.0, maximum: 30.0, preferred: 30.0) : CAFrameRateRange(minimum: 30.0, maximum: 60.0, preferred: 60.0)
+            let maximum = min(AyuGramThermalBudget.maxFramesPerSecond, self.window?.windowScene?.screen.maximumFramesPerSecond ?? 60)
+            let lowPower = limited && AyuGramPower.lowPowerAsHeat && ProcessInfo.processInfo.isLowPowerModeEnabled
+            let range = AyuGramParticleTiming.range(maximum: maximum, lowPower: lowPower)
             if let link = self.displayLink {
                 if link.preferredFrameRateRange != range {
                     link.preferredFrameRateRange = range
@@ -445,7 +511,7 @@ public final class AyuGramEffectsView: UIView {
                 link.preferredFrameRateRange = range
                 link.add(to: .main, forMode: .common)
                 self.displayLink = link
-                self.lastTimestamp = 0.0
+                self.timing = AyuGramParticleTiming()
             }
         } else if let link = self.displayLink {
             link.invalidate()
@@ -468,6 +534,14 @@ public final class AyuGramEffectsView: UIView {
             maximum = 250.0
         }
         return min(700, max(3, Int((maximum * amount).rounded())))
+    }
+
+    private func setParticleDirection(_ bearing: Double?) {
+        let direction = AyuGramParticleDirection(bearing)
+        if self.particleDirection != direction {
+            self.particleDirection = direction
+            self.needsRainTransform = self.currentKind == 5 || self.currentSecond == 5
+        }
     }
 
     private func removeFlakes() {
@@ -537,7 +611,7 @@ public final class AyuGramEffectsView: UIView {
         })
     }
 
-    private func rebuildFlakes(kind: Int32, second: Int32, count: Int, size: CGSize) {
+    private func rebuildFlakes(kind: Int32, second: Int32, count: Int, amount: Float, size: CGSize) {
         self.removeFlakes()
         self.currentKind = kind
         self.currentSecond = second
@@ -547,18 +621,20 @@ public final class AyuGramEffectsView: UIView {
         if second >= 0 {
             kinds.append(second)
         }
+        self.needsRainTransform = kinds.contains(5)
+        let limits = kinds.map { max(3, AyuGramEffectsView.flakeCount(kind: $0, amount: amount) / kinds.count) }
         for item in kinds {
             let images = AyuGramEffectsView.images(kind: item)
             self.flakeScale = images.first?.scale ?? 1.0
             self.kindImages[item] = images.compactMap { $0.cgImage }
         }
         for index in 0 ..< count {
-            let flakeKind = kinds[index % kinds.count]
-            guard let images = self.kindImages[flakeKind], !images.isEmpty else {
+            let slot = index % kinds.count
+            let flakeKind = kinds[slot]
+            if index / kinds.count >= limits[slot] {
                 continue
             }
-            let perKind = max(3, AyuGramEffectsView.flakeCount(kind: flakeKind, amount: AyuGramAppearance.shared.effects.amount) / kinds.count)
-            if index / kinds.count >= perKind {
+            guard let images = self.kindImages[flakeKind], !images.isEmpty else {
                 continue
             }
             let variant: Int
@@ -618,11 +694,9 @@ public final class AyuGramEffectsView: UIView {
     }
 
     fileprivate func step(_ link: CADisplayLink) {
-        let timestamp = link.timestamp
-        var delta = self.lastTimestamp == 0.0 ? 1.0 / 60.0 : timestamp - self.lastTimestamp
-        self.lastTimestamp = timestamp
-        delta = min(delta, 0.1)
-        let dt = CGFloat(delta)
+        guard self.displayLink === link else { return }
+        let dt = self.timing.delta(timestamp: link.timestamp, target: link.targetTimestamp)
+        guard dt > 0.0 else { return }
         self.time += dt
         let size = self.bounds.size
         guard size.width > 0.0, size.height > 0.0 else {
@@ -652,13 +726,16 @@ public final class AyuGramEffectsView: UIView {
         }
         let display = self.showsPiles ? self.displaySurfaces(surfaces) : []
         self.lastSurfaces = display
-        let wind = sin(self.time * 0.13) * 6.0 + sin(self.time * 0.41) * 2.5
-        let breeze = 10.0 * sin(self.time * 0.07) + 6.0 * sin(self.time * 0.19 + 1.7) + 3.0 * sin(self.time * 0.43 + 4.1)
+        let direction = self.particleDirection
+        let wind = direction == nil ? sin(self.time * 0.13) * 6.0 + sin(self.time * 0.41) * 2.5 : 0.0
+        let breeze = direction == nil ? 10.0 * sin(self.time * 0.07) + 6.0 * sin(self.time * 0.19 + 1.7) + 3.0 * sin(self.time * 0.43 + 4.1) : 0.0
+        let rainTransform = self.needsRainTransform ? CGAffineTransform(rotationAngle: direction?.rainRotation ?? -0.12) : nil
         for index in self.flakes.indices {
             let kind = self.flakeKinds[index]
             var flake = self.flakes[index]
-            let sway = flake.swayAmplitude * sin(self.time * flake.swayFrequency * 2.0 * .pi + flake.phase)
             let previousY = flake.y
+            let distance: CGFloat
+            let lateral: CGFloat
             if kind == 0 {
                 flake.phase += flake.swayFrequency * dt
                 if flake.phase > 20.0 * .pi {
@@ -666,18 +743,24 @@ public final class AyuGramEffectsView: UIView {
                 }
                 let drift = (cos(flake.phase) + 0.3 * cos(flake.phase * 2.3)) * flake.swayAmplitude
                 let flutter = 1.0 + 0.12 * sin(flake.phase * 1.3)
-                flake.x += (breeze * (0.35 + 0.65 * flake.rotation) + drift) * dt
-                flake.y += flake.speed * flutter * dt
+                lateral = (breeze * (0.35 + 0.65 * flake.rotation) + drift) * dt
+                distance = flake.speed * flutter * dt
             } else {
-                flake.y += flake.speed * dt
+                distance = flake.speed * dt
+                if kind == 5 {
+                    lateral = direction == nil ? flake.speed * 0.12 * dt : 0.0
+                } else {
+                    let sway = flake.swayAmplitude * sin(self.time * flake.swayFrequency * 2.0 * .pi + flake.phase)
+                    lateral = wind * dt * (flake.size / 6.0 + 0.4) + (sway - flake.lastSway)
+                    flake.lastSway = sway
+                }
             }
-            if kind == 0 {
-            } else if kind == 5 {
-                flake.x += flake.speed * 0.12 * dt
+            if let direction {
+                direction.move(&flake, distance: distance, sway: lateral)
             } else {
-                flake.x += wind * dt * (flake.size / 6.0 + 0.4) + (sway - flake.lastSway)
+                flake.x += lateral
+                flake.y += distance
             }
-            flake.lastSway = sway
             flake.rotation += flake.spin * dt
 
             var landed = false
@@ -704,10 +787,14 @@ public final class AyuGramEffectsView: UIView {
                 }
             }
 
-            if landed || flake.y > size.height + 30.0 || flake.x < -60.0 || flake.x > size.width + 60.0 {
+            if landed || flake.hasExited(size, directed: direction != nil) {
                 var next = self.makeFlake(kind: kind, variant: self.flakeVariants[index], width: size.width)
                 next.size = flake.size
-                if flake.x < -60.0 || flake.x > size.width + 60.0 {
+                if let direction {
+                    let point = direction.entry(size: size, padding: next.clearance, fraction: CGFloat.random(in: 0.0 ..< 1.0))
+                    next.x = point.x
+                    next.y = point.y
+                } else if flake.x < -60.0 || flake.x > size.width + 60.0 {
                     next.y = CGFloat.random(in: -20.0 ... size.height * 0.6)
                     next.x = flake.x < 0.0 ? size.width + 10.0 : -10.0
                 }
@@ -719,14 +806,15 @@ public final class AyuGramEffectsView: UIView {
             layer.position = CGPoint(x: flake.x, y: flake.y)
             if flake.spin != 0.0 {
                 layer.setAffineTransform(CGAffineTransform(rotationAngle: flake.rotation))
-            } else if kind == 5 {
-                layer.setAffineTransform(CGAffineTransform(rotationAngle: -0.12))
+            } else if kind == 5, let rainTransform {
+                layer.setAffineTransform(rainTransform)
             }
             if flake.twinkle > 0.0 {
                 layer.opacity = flake.alpha * Float(0.55 + 0.45 * sin(self.time * flake.twinkle + flake.phase))
             }
         }
 
+        self.needsRainTransform = false
         if self.showsPiles {
             self.settleCounter += 1
             if self.settleCounter % 4 == 0 {
@@ -975,9 +1063,8 @@ public final class AyuGramEffectsView: UIView {
 
     private func displaySurfaces(_ surfaces: [AyuGramSurface]) -> [AyuGramSurface] {
         var result = surfaces
-        let present = Set(surfaces.map(\.key))
-        for (key, pile) in self.piles where !present.contains(key) {
-            if let rect = pile.lastSurface, pile.missing > 0.0, let host = pile.host {
+        for (key, pile) in self.piles where pile.missing > 0.0 {
+            if let rect = pile.lastSurface, let host = pile.host {
                 result.append(AyuGramSurface(key: key, rect: rect, isTabBar: pile.isTabBar, isInput: pile.isInput, host: host, local: pile.lastLocal ?? rect))
             }
         }

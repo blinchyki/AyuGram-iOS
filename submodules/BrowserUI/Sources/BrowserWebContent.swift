@@ -241,6 +241,7 @@ final class BrowserWebContent: UIView, BrowserContent, WKNavigationDelegate, WKU
     private var tempFile: EngineTempBoxFile?
     private var disposeTrustedDomain: (() -> Void)?
     private var pendingMainFrameUrl: URL?
+    private var ayuPendingBlockedOrigin: String?
     
     init(context: AccountContext, presentationData: PresentationData, url: String, preferredConfiguration: WKWebViewConfiguration? = nil) {
         self.context = context
@@ -964,11 +965,15 @@ final class BrowserWebContent: UIView, BrowserContent, WKNavigationDelegate, WKU
                         self.context.sharedContext.openExternalUrl(context: self.context, urlContext: .generic, url: url, forceExternal: true, presentationData: self.presentationData, navigationController: nil, dismissInput: {})
                     } else {
                         self.updatePendingMainFrameUrl(for: navigationAction)
-                        let documentHost = (navigationAction.request.mainDocumentURL ?? navigationAction.request.url)?.host
-                        if #available(iOS 14.0, *), AyuGramLinkSafety.shouldBlockScript(host: documentHost) {
-                            preferences.allowsContentJavaScript = false
-                            if navigationAction.targetFrame?.isMainFrame ?? true, let host = documentHost {
-                                self.ayuShowScriptBlocked(host: host)
+                        if #available(iOS 14.0, *) {
+                            let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+                            let document = isMainFrame ? navigationAction.request.url : (navigationAction.request.mainDocumentURL ?? navigationAction.request.url)
+                            let blocked = AyuGramLinkSafety.shouldBlockScript(for: document)
+                            if blocked {
+                                preferences.allowsContentJavaScript = false
+                            }
+                            if navigationAction.targetFrame?.isMainFrame == true {
+                                self.ayuPendingBlockedOrigin = blocked ? AyuGramLinkSafety.scriptOrigin(for: document) : nil
                             }
                         }
                         decisionHandler(.allow, preferences)
@@ -1147,6 +1152,10 @@ final class BrowserWebContent: UIView, BrowserContent, WKNavigationDelegate, WKU
     
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         self.pendingMainFrameUrl = nil
+        if let origin = self.ayuPendingBlockedOrigin, AyuGramLinkSafety.scriptOrigin(for: webView.url) == origin {
+            self.ayuShowScriptBlocked(origin: origin)
+        }
+        self.ayuPendingBlockedOrigin = nil
         if let _ = self.currentError {
             self.currentError = nil
             if let (size, insets, fullInsets, safeInsets) = self.validLayout {
@@ -1397,6 +1406,7 @@ final class BrowserWebContent: UIView, BrowserContent, WKNavigationDelegate, WKU
     
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         self.pendingMainFrameUrl = nil
+        self.ayuPendingBlockedOrigin = nil
         if [-1003, -1100].contains((error as NSError).code) {
             if let url = (error as NSError).userInfo["NSErrorFailingURLKey"] as? URL, url.absoluteString.hasPrefix("itms-appss:") {
             } else {
@@ -1561,20 +1571,14 @@ final class BrowserWebContent: UIView, BrowserContent, WKNavigationDelegate, WKU
         completionHandler(configuration)
     }
     
-    private var ayuNotifiedScriptHosts = Set<String>()
-
-    private func ayuShowScriptBlocked(host: String) {
-        guard let normalized = AyuGramLinkSafety.normalizedHost(host), !self.ayuNotifiedScriptHosts.contains(normalized) else {
-            return
-        }
-        self.ayuNotifiedScriptHosts.insert(normalized)
+    private func ayuShowScriptBlocked(origin: String) {
         let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
         let locale = presentationData.strings.baseLanguageCode
-        let text = i18n("Ayu.Guard.ScriptBlocked", locale, normalized, AyuGramLinkSafety.systemVersionText)
+        let text = i18n("Ayu.Guard.ScriptBlocked", locale, origin, AyuGramLinkSafety.systemVersionText)
         self.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: 8.0, customUndoText: i18n("Ayu.Guard.ScriptEnable", locale)), elevatedLayout: false, position: .bottom, action: { [weak self] action in
-            if case .undo = action {
-                AyuGramLinkSafety.allowScript(host: normalized)
-                self?.webView.reload()
+            if case .undo = action, let self, let url = self.webView.url,
+               AyuGramLinkSafety.allowScript(for: url, confirmedOrigin: origin, pendingURL: self.pendingMainFrameUrl) {
+                self.webView.reload()
             }
             return true
         }), nil)

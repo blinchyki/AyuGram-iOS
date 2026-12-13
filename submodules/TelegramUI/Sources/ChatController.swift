@@ -7868,7 +7868,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         self.didAppear = true
         
         if let peerId = self.chatLocation.peerId {
-            NotificationCenter.default.post(name: Notification.Name("AyuGramChatOpened"), object: nil, userInfo: ["peerId": peerId])
+            NotificationCenter.default.post(name: Notification.Name("AyuGramChatOpened"), object: nil, userInfo: ["peerId": peerId, "accountPeerId": self.context.account.peerId])
         }
         
         if self.companionEventsDisposable == nil {
@@ -8326,7 +8326,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         self.forwardSideListAppearance(.willDisappear, animated: animated)
 
         if let peerId = self.chatLocation.peerId {
-            NotificationCenter.default.post(name: Notification.Name("AyuGramChatClosed"), object: nil, userInfo: ["peerId": peerId])
+            NotificationCenter.default.post(name: Notification.Name("AyuGramChatClosed"), object: nil, userInfo: ["peerId": peerId, "accountPeerId": self.context.account.peerId])
             AyuGramSettings.shared.leaveGhostChat(peerId: peerId.toInt64())
         }
 

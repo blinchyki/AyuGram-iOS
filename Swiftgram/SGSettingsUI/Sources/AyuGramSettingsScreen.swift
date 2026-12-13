@@ -607,16 +607,13 @@ func ayuGramHiddenChatsMenu(context: AccountContext, present: @escaping (ViewCon
                 guard let value else {
                     return
                 }
-                guard let phraseId = hidden.match(value), let info = hidden.phrases.first(where: { $0.id == phraseId }) else {
+                guard let toUnmute = hidden.removePhrase(matching: value) else {
                     ayuHiddenSettingsToast(context: context, text: i18n("Ayu.Hidden.WrongPhrase", locale), present: present)
                     return
                 }
-                for rawPeerId in info.peerIds {
-                    if let wasMuted = hidden.unhide(peerId: rawPeerId), !wasMuted {
-                        let _ = context.engine.peers.updatePeerMuteSetting(peerId: EnginePeer.Id(rawPeerId), threadId: nil, muteInterval: nil).startStandalone()
-                    }
+                for rawPeerId in toUnmute {
+                    let _ = context.engine.peers.updatePeerMuteSetting(peerId: EnginePeer.Id(rawPeerId), threadId: nil, muteInterval: nil).startStandalone()
                 }
-                let _ = hidden.removePhrase(id: phraseId)
                 ayuHiddenSettingsToast(context: context, text: i18n("Ayu.Hidden.PhraseRemoved", locale), present: present)
             }))
         }))
@@ -628,6 +625,59 @@ func ayuGramHiddenChatsMenu(context: AccountContext, present: @escaping (ViewCon
     }
     actions.append(TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}))
     present(textAlertController(context: context, title: i18n("Ayu.Hidden.Title", locale), text: i18n("Ayu.Hidden.Info", locale), actions: actions, actionLayout: .vertical))
+}
+
+private func ayuOpenKeyEditor(context: AccountContext, gemini: Bool, present: @escaping (ViewController) -> Void) {
+    let current = AyuGramAssistantConfig.providerIndex
+    let providers = AyuGramAssistantProvider.all
+    guard let index = gemini ? providers.firstIndex(where: { $0.id == "gemini" }) : Optional(current), providers.indices.contains(index) else { return }
+    let provider = providers[index]
+    let data = context.sharedContext.currentPresentationData.with { $0 }
+    let locale = data.strings.baseLanguageCode
+    let hasKey = AyuGramAssistantConfig.hasKey(for: provider)
+    let switching = gemini && index != current
+    let title = i18n("Ayu.AIKey", locale) + " · " + provider.title
+    let message = hasKey ? i18n("Ayu.AIKeyStored", locale) : (gemini ? i18n("Ayu.DeepLink.GeminiKeyInfo", locale) : nil)
+    let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+    alert.addTextField { field in
+        field.isSecureTextEntry = true
+        field.autocorrectionType = .no
+        field.autocapitalizationType = .none
+        field.spellCheckingType = .no
+        field.smartDashesType = .no
+        field.smartQuotesType = .no
+        field.placeholder = provider.keyHint
+    }
+    let showFailure = {
+        present(textAlertController(context: context, title: nil, text: i18n("Ayu.AIKeyFailed", locale), actions: [
+            TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {})
+        ]))
+    }
+    alert.addAction(UIAlertAction(title: switching ? i18n("Ayu.AIKeySaveSwitch", locale) : data.strings.Common_Save, style: .default, handler: { [weak alert] _ in
+        guard let input = alert?.textFields?.first?.text, !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard AyuGramAssistantConfig.setKey(input, for: provider) else { return showFailure() }
+        if switching {
+            AyuGramAssistantConfig.providerIndex = index
+        }
+    }))
+    if hasKey && switching {
+        alert.addAction(UIAlertAction(title: i18n("Ayu.AIKeySwitch", locale), style: .default, handler: { _ in
+            guard AyuGramAssistantConfig.hasKey(for: provider) else { return showFailure() }
+            AyuGramAssistantConfig.providerIndex = index
+        }))
+    }
+    if hasKey {
+        alert.addAction(UIAlertAction(title: i18n("Ayu.AIKeyDelete", locale), style: .destructive, handler: { _ in
+            if !AyuGramAssistantConfig.removeKey(for: provider) { showFailure() }
+        }))
+    }
+    if gemini && !hasKey {
+        alert.addAction(UIAlertAction(title: i18n("Ayu.DeepLink.GeminiGet", locale), style: .default, handler: { _ in
+            ayuGramOpenLink(context: context, url: "https://aistudio.google.com/apikey")
+        }))
+    }
+    alert.addAction(UIAlertAction(title: data.strings.Common_Cancel, style: .cancel))
+    context.sharedContext.mainWindow?.presentNative(alert)
 }
 
 private func ayuScreenOpenLink(context: AccountContext, link: AyuScreenLink, push: @escaping (ViewController) -> Void, present: @escaping (ViewController) -> Void) {
@@ -699,12 +749,13 @@ private func ayuScreenOpenLink(context: AccountContext, link: AyuScreenLink, pus
             present(ayuGramUpdateAlert(context: context, info: info))
         }
     case .checkUpdates:
-        AyuGramUpdates.shared.check { info in
-            if let info {
+        AyuGramUpdates.shared.checkResult { result in
+            if case let .available(info) = result {
                 present(ayuGramUpdateAlert(context: context, info: info))
             } else {
                 let data = context.sharedContext.currentPresentationData.with { $0 }
-                present(textAlertController(context: context, title: nil, text: i18n("Ayu.UpToDate", data.strings.baseLanguageCode), actions: [TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {})]))
+                let key = result == .failed ? "Ayu.UpdateCheckFailed" : "Ayu.UpToDate"
+                present(textAlertController(context: context, title: nil, text: i18n(key, data.strings.baseLanguageCode), actions: [TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {})]))
             }
         }
     case .channel:
@@ -714,21 +765,51 @@ private func ayuScreenOpenLink(context: AccountContext, link: AyuScreenLink, pus
     case .developer:
         ayuGramOpenDeveloper(context: context)
     case .sessionLog:
-        guard let path = AyuGramSessionLog.path, !AyuGramSessionLog.read().isEmpty, let window = context.sharedContext.mainWindow else {
-            let data = context.sharedContext.currentPresentationData.with { $0 }
-            present(textAlertController(context: context, title: nil, text: i18n("Ayu.SessionLogEmpty", data.strings.baseLanguageCode), actions: [TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {})]))
-            return
+        let data = context.sharedContext.currentPresentationData.with { $0 }
+        let locale = data.strings.baseLanguageCode
+        let share: (Bool) -> Void = { includeDiagnostics in
+            AyuGramSessionLog.prepareShare(includeDiagnostics: includeDiagnostics) { snapshot, reports in
+                guard let snapshot else {
+                    present(textAlertController(context: context, title: nil, text: i18n("Ayu.SessionLogUnavailable", locale), actions: [TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {})]))
+                    return
+                }
+                guard let window = context.sharedContext.mainWindow else {
+                    try? FileManager.default.removeItem(at: snapshot)
+                    return
+                }
+                let activity = UIActivityViewController(activityItems: [snapshot] + reports, applicationActivities: nil)
+                if let view = window.viewController?.view {
+                    activity.popoverPresentationController?.sourceView = view
+                    activity.popoverPresentationController?.sourceRect = CGRect(origin: CGPoint(x: view.bounds.midX, y: view.bounds.midY), size: CGSize(width: 1.0, height: 1.0))
+                }
+                activity.completionWithItemsHandler = { _, _, _, _ in
+                    try? FileManager.default.removeItem(at: snapshot)
+                }
+                window.presentNative(activity)
+            }
         }
-        var items: [Any] = [URL(fileURLWithPath: path)]
-        if let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first, let files = try? FileManager.default.contentsOfDirectory(at: library.appendingPathComponent("ayu-diagnostics", isDirectory: true), includingPropertiesForKeys: nil) {
-            items.append(contentsOf: files.filter { $0.pathExtension == "json" }.sorted(by: { $0.lastPathComponent > $1.lastPathComponent }).prefix(12).map { $0 as Any })
+        if AyuGramSessionLog.hasDiagnostics {
+            let sheet = ActionSheetController(presentationData: data)
+            sheet.setItemGroups([
+                ActionSheetItemGroup(items: [
+                    ActionSheetTextItem(title: i18n("Ayu.SessionLogPrivacy", locale)),
+                    ActionSheetButtonItem(title: i18n("Ayu.SessionLogOnly", locale), action: { [weak sheet] in
+                        sheet?.dismissAnimated()
+                        share(false)
+                    }),
+                    ActionSheetButtonItem(title: i18n("Ayu.SessionLogWithDiagnostics", locale), action: { [weak sheet] in
+                        sheet?.dismissAnimated()
+                        share(true)
+                    })
+                ]),
+                ActionSheetItemGroup(items: [ActionSheetButtonItem(title: data.strings.Common_Cancel, color: .accent, action: { [weak sheet] in
+                    sheet?.dismissAnimated()
+                })])
+            ])
+            present(sheet)
+        } else {
+            share(false)
         }
-        let activity = UIActivityViewController(activityItems: items, applicationActivities: nil)
-        if let view = window.viewController?.view {
-            activity.popoverPresentationController?.sourceView = view
-            activity.popoverPresentationController?.sourceRect = CGRect(origin: CGPoint(x: view.bounds.midX, y: view.bounds.midY), size: CGSize(width: 1.0, height: 1.0))
-        }
-        window.presentNative(activity)
     case .buildInfo:
         present(ayuGramBuildInfoAlert(context: context))
     case .ghostExceptions:
@@ -780,13 +861,7 @@ private func ayuScreenOpenLink(context: AccountContext, link: AyuScreenLink, pus
         ])
         present(sheet)
     case .aiKey:
-        let data = context.sharedContext.currentPresentationData.with { $0 }
-        let config = AyuGramAssistantConfig.current
-        present(promptController(context: context, text: i18n("Ayu.AIKey", data.strings.baseLanguageCode) + " · " + config.provider.title, value: config.key, placeholder: config.provider.keyHint, characterLimit: 400, apply: { value in
-            if let value {
-                AyuGramAssistantConfig.setKey(value.trimmingCharacters(in: .whitespacesAndNewlines))
-            }
-        }))
+        ayuOpenKeyEditor(context: context, gemini: false, present: present)
     case .aiLanguage:
         let data = context.sharedContext.currentPresentationData.with { $0 }
         present(promptController(context: context, text: i18n("Ayu.AILanguageInfo", data.strings.baseLanguageCode), value: AyuGramAssistantPreferences.language, placeholder: "English", characterLimit: 40, apply: { value in
@@ -1147,22 +1222,7 @@ public func ayuGramHandleDeepLink(context: AccountContext, url: URL, navigationC
     case let .link(link):
         ayuScreenOpenLink(context: context, link: link, push: push, present: present)
     case .geminiKey:
-        if let index = AyuGramAssistantProvider.all.firstIndex(where: { $0.id == "gemini" }) {
-            AyuGramAssistantConfig.providerIndex = index
-        }
-        if !AyuGramAssistantConfig.current.key.isEmpty {
-            ayuScreenOpenLink(context: context, link: .aiKey, push: push, present: present)
-            return true
-        }
-        present(textAlertController(context: context, title: i18n("Ayu.DeepLink.GeminiKey", locale), text: i18n("Ayu.DeepLink.GeminiKeyInfo", locale), actions: [
-            TextAlertAction(type: .defaultAction, title: i18n("Ayu.DeepLink.GeminiPaste", locale), action: {
-                ayuScreenOpenLink(context: context, link: .aiKey, push: push, present: present)
-            }),
-            TextAlertAction(type: .genericAction, title: i18n("Ayu.DeepLink.GeminiGet", locale), action: {
-                ayuGramOpenLink(context: context, url: "https://aistudio.google.com/apikey")
-            }),
-            TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {})
-        ], actionLayout: .vertical))
+        ayuOpenKeyEditor(context: context, gemini: true, present: present)
     case .effects:
         if let controller = ayuGramEffectsEntryController(context: context) {
             push(controller)
