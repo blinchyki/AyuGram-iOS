@@ -42,6 +42,10 @@ source = "\n".join([
 with tempfile.TemporaryDirectory(prefix="ayu-backup-") as work:
     swift = Path(work) / "main.swift"
     swift.write_text(source + "\n" + (suite / "Backup.swift").read_text())
+    real_sandbox = Path(work) / "sandbox"
+    real_sandbox.mkdir()
+    alias = Path(work) / "sandbox-alias"
+    alias.symlink_to(real_sandbox, target_is_directory=True)
     subprocess.run([os.environ.get("SWIFT", "swift"), "-warnings-as-errors", "-module-cache-path",
-                    str(Path(work) / "modules"), str(swift), work], check=True,
+                    str(Path(work) / "modules"), str(swift), str(alias)], check=True,
                    env={**os.environ, "HOME": work, "XDG_CONFIG_HOME": work, "TMPDIR": work})

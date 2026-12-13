@@ -56,7 +56,8 @@ let (fullURL, fullSummary) = try Backup.export(includeFiles: true, build: "1.0 (
 let plain = try Backup.read(plainURL)
 let full = try Backup.read(fullURL)
 precondition(plainSummary.files == 0 && (plain["files"] as! [String: Data]).isEmpty)
-precondition(fullSummary.files == files.count + 1 && fullSummary.skippedFiles == 0)
+precondition(fullSummary.files == files.count + 1 && fullSummary.skippedFiles == 0,
+             "Backup file counts: expected \(files.count + 1), exported \(fullSummary.files), skipped \(fullSummary.skippedFiles)")
 precondition(Set((full["files"] as! [String: Data]).keys) == Set(files + ["AyuRoundDesign/design.json"]))
 for payload in [plain, full] {
     let standard = payload["standard"] as! [String: Any]

@@ -153,7 +153,7 @@ public enum AyuGramSettingsBackup {
     }
 
     private static func collectFiles() -> (files: [String: Data], skipped: Int) {
-        guard let base = applicationSupport else {
+        guard let base = applicationSupport?.resolvingSymlinksInPath().standardizedFileURL else {
             return ([:], 0)
         }
         var files: [String: Data] = [:]
@@ -184,7 +184,8 @@ public enum AyuGramSettingsBackup {
                 total += data.count
                 roundImages = names
             }
-            guard let enumerator = manager.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey], options: [.skipsHiddenFiles]) else {
+            let rootComponents = root.pathComponents
+            guard let enumerator = manager.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey], options: [.skipsHiddenFiles]) else {
                 continue
             }
             for case let url as URL in enumerator {
@@ -192,7 +193,11 @@ public enum AyuGramSettingsBackup {
                       values.isRegularFile == true, values.isSymbolicLink == false else {
                     continue
                 }
-                let relative = directory + "/" + url.path.replacingOccurrences(of: root.path + "/", with: "")
+                let components = url.standardizedFileURL.pathComponents
+                guard components.count > rootComponents.count, components.starts(with: rootComponents) else {
+                    continue
+                }
+                let relative = ([directory] + components.dropFirst(rootComponents.count)).joined(separator: "/")
                 if let roundImages {
                     guard url.pathExtension == "png", relative == directory + "/" + url.lastPathComponent,
                           roundImages.contains(url.lastPathComponent) else {
