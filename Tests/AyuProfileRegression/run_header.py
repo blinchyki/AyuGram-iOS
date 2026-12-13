@@ -20,6 +20,7 @@ def section(text, start, end):
 code = "\n".join([
     "import Foundation",
     "import CoreFoundation",
+    "#if canImport(CoreGraphics)\nimport CoreGraphics\n#endif",
     section(relay, "public struct AyuGramProfileLayoutItem", "public struct AyuGramProfileStyle"),
     "enum AyuGramProfileStyle {",
     section(relay[relay.index("public struct AyuGramProfileStyle"):], "    static func clamp(", "    static func color("),
