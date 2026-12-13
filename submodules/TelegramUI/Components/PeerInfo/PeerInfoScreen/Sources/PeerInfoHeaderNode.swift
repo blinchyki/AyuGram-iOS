@@ -300,17 +300,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
 
     @objc private func ayuBadgeTapped() {
         let locale = self.presentationData?.strings.baseLanguageCode ?? "en"
-        let text: String
-        switch self.ayuBadgeKind {
-        case "supporter":
-            text = i18n("Ayu.BadgeSupported", locale, self.ayuBadgeName)
-        case "updates":
-            text = i18n("Ayu.BadgeResource", locale, "AyuGram iOS Updates")
-        case "peek":
-            text = i18n("Ayu.BadgeResource", locale, "AyuGram iOS sneakpeek")
-        case "owner":
-            text = i18n("Ayu.BadgeDeveloper", locale, self.ayuBadgeName)
-        default:
+        guard let text = ayuGramBadgeDescription(kind: self.ayuBadgeKind, name: self.ayuBadgeName, locale: locale) else {
             return
         }
         ayuGramShowBadgeToast(markdown: text, from: self.view)

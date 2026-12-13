@@ -624,23 +624,11 @@ final class AyuGramBackgroundNotifier {
     }
 
     private static func deliveryState(account: Account, id: EngineMessage.Id, pictureId: EngineMessage.Id?) -> Signal<DeliveryState?, NoError> {
-        return account.postbox.transaction { transaction -> DeliveryState? in
-            let original = messagesForNotification(transaction: transaction, id: id, alwaysReturnMessage: false)
-            guard let source = original.messages.first, source.id == id, original.notify || source.flags.contains(.WasScheduled) else {
-                return nil
-            }
-            let preview = original.displayContents && id.peerId.namespace != Namespaces.Peer.SecretChat
-            var picture: EngineMessage?
-            if preview, let pictureId, original.messages.contains(where: { $0.id == pictureId }) {
-                let candidate = id == pictureId ? original : messagesForNotification(transaction: transaction, id: pictureId, alwaysReturnMessage: false)
-                if candidate.displayContents, let image = candidate.messages.first, image.id == pictureId {
-                    let message = EngineMessage(image)
-                    if AyuGramBackgroundNotifier.picture(in: message) != nil {
-                        picture = message
-                    }
-                }
-            }
-            return DeliveryState(version: source.stableVersion, displayContents: preview, audible: original.sound != .none, picture: picture)
+        return TelegramEngine(account: account).messages.ayuNotificationDeliveryState(id: id, pictureId: pictureId)
+        |> map { state -> DeliveryState? in
+            guard let state else { return nil }
+            let picture = state.picture.flatMap { AyuGramBackgroundNotifier.picture(in: $0) != nil ? $0 : nil }
+            return DeliveryState(version: state.version, displayContents: state.displayContents, audible: state.audible, picture: picture)
         }
         |> timeout(2.0, queue: Queue.mainQueue(), alternate: .single(nil))
         |> take(1)

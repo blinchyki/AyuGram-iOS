@@ -1,6 +1,5 @@
 import Foundation
 import AVFAudio
-import Postbox
 import SwiftSignalKit
 import TelegramCore
 import UserNotifications
@@ -70,7 +69,7 @@ enum AyuGramNotificationSound {
                     do {
                         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                         let ext = file.mimeType == "audio/mp4" || file.mimeType == "audio/x-m4a" ? "m4a" : "mp3"
-                        guard try render(source: URL(fileURLWithPath: path), fileExtension: ext, destination: destination) else { return .system }
+                        guard try render(engine: engine, storagePath: path, fileExtension: ext, destination: destination) else { return .system }
                         return .file(destination)
                     } catch {
                         return .system
@@ -103,9 +102,8 @@ enum AyuGramNotificationSound {
         }
     }
 
-    private static func render(source: URL, fileExtension: String, destination: URL) throws -> Bool {
+    private static func render(engine: TelegramEngine, storagePath: String, fileExtension: String, destination: URL) throws -> Bool {
         let manager = FileManager.default
-        guard let size = MediaBoxContent.contentSize(path: source.path), size > 0, size <= 5 * 1024 * 1024 else { return false }
         let temporary = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let input = temporary.appendingPathExtension(fileExtension)
         let output = temporary.appendingPathExtension("caf")
@@ -113,7 +111,7 @@ enum AyuGramNotificationSound {
             try? manager.removeItem(at: input)
             try? manager.removeItem(at: output)
         }
-        guard MediaBoxContent.export(path: source.path, to: input.path) else { return false }
+        guard engine.resources.exportResourceContents(storagePath: storagePath, to: input.path, maximumBytes: 5 * 1024 * 1024) else { return false }
         guard try convert(input: input, output: output) else { return false }
         var url = output
         var flags = URLResourceValues()

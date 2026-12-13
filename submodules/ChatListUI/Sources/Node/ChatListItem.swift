@@ -1,4 +1,5 @@
 import SGSimpleSettings
+import SGStrings
 import Foundation
 import UIKit
 import AsyncDisplayKit
@@ -1674,6 +1675,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
     var verifiedIconView: ComponentHostView<Empty>?
     var verifiedIconComponent: EmojiStatusComponent?
     private let ayuOwnerBadge = UIImageView(image: ayuGramOwnerBadgeImage())
+    private var ayuBadgeDescription: String?
     var credibilityIconView: ComponentHostView<Empty>?
     var credibilityIconComponent: EmojiStatusComponent?
     var statusIconView: ComponentHostView<Empty>?
@@ -2114,6 +2116,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             let avatarTapRecognizer = UITapGestureRecognizer(target: self, action: #selector(self.avatarStoryTapGesture(_:)))
             self.avatarTapRecognizer = avatarTapRecognizer
             self.avatarNode.view.addGestureRecognizer(avatarTapRecognizer)
+            self.ayuOwnerBadge.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.ayuBadgeTapped)))
         }
     }
 
@@ -3950,9 +3953,13 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             
             var ayuBadge: String?
             var ayuBadgePeerId: Int64 = 0
+            var ayuBadgeName = ""
             if case let .chat(itemPeer) = contentPeer, let peer = itemPeer.chatOrMonoforumMainPeer {
                 ayuBadgePeerId = peer.id.namespace == Namespaces.Peer.CloudUser ? peer.id.toInt64() : 0
                 ayuBadge = AyuGramClientBadges.shared.badge(peerId: ayuBadgePeerId, username: peer.addressName)
+                if ayuBadge != nil {
+                    ayuBadgeName = peer.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder)
+                }
             }
             let ayuOwner = ayuBadge != nil
             let ayuBadgeKind = ayuBadge
@@ -5964,6 +5971,8 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     
                     strongSelf.ayuOwnerBadge.image = ayuGramBadgeImage(kind: ayuBadgeKind, peerId: ayuBadgeKindPeerId)
                     strongSelf.ayuOwnerBadge.isHidden = !ayuOwner
+                    strongSelf.ayuBadgeDescription = ayuGramBadgeDescription(kind: ayuBadgeKind, name: ayuBadgeName, locale: item.presentationData.strings.baseLanguageCode)
+                    strongSelf.ayuOwnerBadge.isUserInteractionEnabled = strongSelf.canTapAyuBadge(item)
                     if ayuOwner {
                         strongSelf.mainContentContainerNode.view.addSubview(strongSelf.ayuOwnerBadge)
                         transition.updateFrame(view: strongSelf.ayuOwnerBadge, frame: CGRect(x: nextTitleIconOrigin, y: titleFrame.maxY - lastLineRect.height * 0.5 - 9, width: 18, height: 18))
@@ -6354,6 +6363,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
 
     override public func revealOptionsActiveStateUpdated(isActive: Bool, transition: ContainedViewLayoutTransition) {
         super.revealOptionsActiveStateUpdated(isActive: isActive, transition: transition)
+        self.ayuOwnerBadge.isUserInteractionEnabled = self.item.map { self.canTapAyuBadge($0) } ?? false
 
         self.updateIsHighlighted(transition: transition)
     }
@@ -6642,6 +6652,21 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
         return super.hitTest(point, with: event)
     }
     
+    private func canTapAyuBadge(_ item: ChatListItem) -> Bool {
+        if case let .peer(peerData) = item.content, peerData.customMessageListData != nil {
+            return false
+        }
+        return self.ayuBadgeDescription != nil && !item.editing && item.peerSelection == nil
+            && item.interaction.inlineNavigationLocation == nil && !self.isDisplayingRevealedOptions
+    }
+
+    @objc private func ayuBadgeTapped(_ recognizer: UITapGestureRecognizer) {
+        guard recognizer.state == .ended, let item = self.item, self.canTapAyuBadge(item), let text = self.ayuBadgeDescription else {
+            return
+        }
+        ayuGramShowBadgeToast(markdown: text, from: self.view)
+    }
+
     @objc private func avatarStoryTapGesture(_ recognizer: UITapGestureRecognizer) {
         if case .ended = recognizer.state {
             guard let item = self.item else {

@@ -12,6 +12,7 @@ import PeerInfoRatingComponent
 import AvatarStoryIndicatorComponent
 import ContextUI
 import ProfileModel
+import SGStrings
 import AppBundle
 import TelegramStringFormatting
 import ImageBlur
@@ -205,6 +206,7 @@ final class ProfileHeaderView: UIView {
     private let verificationMark = ComponentView<Empty>()
     private let ayuBadgeView = UIImageView()
     private var ayuBadgeKey = ""
+    private var ayuBadgeDescription: String?
     let statusLabel = ProfileTintText()
     private let level = ComponentView<Empty>()
     /// The colours last applied: a change under an animated transition is a theme update (a coloured profile's look
@@ -307,6 +309,13 @@ final class ProfileHeaderView: UIView {
         return [self.statusBadgeView as UIView?].compactMap { $0 }
     }
 
+    @objc private func ayuBadgeTapped() {
+        guard let text = self.ayuBadgeDescription else {
+            return
+        }
+        ayuGramShowBadgeToast(markdown: text, from: self)
+    }
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         self.addSubview(self.avatarContainer)
@@ -330,6 +339,8 @@ final class ProfileHeaderView: UIView {
         self.softCopyRevealView.isUserInteractionEnabled = false
         self.softCopyRevealView.addSubview(self.softCopyView)
         self.avatarContainer.addSubview(self.softCopyRevealView)
+        self.ayuBadgeView.isUserInteractionEnabled = true
+        self.ayuBadgeView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.ayuBadgeTapped)))
         self.suctionView.isHidden = true
         self.addSubview(self.suctionView)
         self.nameContainer.isUserInteractionEnabled = false
@@ -810,6 +821,8 @@ final class ProfileHeaderView: UIView {
             self.badge.view?.isHidden = true
         }
 
+        self.ayuBadgeDescription = ayuGramBadgeDescription(kind: snapshot.ayuBadgeKind, name: snapshot.title, locale: strings.baseLanguageCode)
+        self.ayuBadgeView.isUserInteractionEnabled = self.ayuBadgeDescription != nil
         if let ayuKind = snapshot.ayuBadgeKind {
             let key = "\(ayuKind)|\(snapshot.ayuBadgePeerId)"
             if key != self.ayuBadgeKey || self.ayuBadgeView.image == nil {

@@ -238,6 +238,24 @@ public extension TelegramEngine {
             self.account = account
         }
 
+        public func ayuNotificationDeliveryState(id: EngineMessage.Id, pictureId: EngineMessage.Id?) -> Signal<(version: UInt32, displayContents: Bool, audible: Bool, picture: EngineMessage?)?, NoError> {
+            return self.account.postbox.transaction { transaction -> (version: UInt32, displayContents: Bool, audible: Bool, picture: EngineMessage?)? in
+                let original = messagesForNotification(transaction: transaction, id: id, alwaysReturnMessage: false)
+                guard let source = original.messages.first, source.id == id, original.notify || source.flags.contains(.WasScheduled) else {
+                    return nil
+                }
+                let preview = original.displayContents && id.peerId.namespace != Namespaces.Peer.SecretChat
+                var picture: EngineMessage?
+                if preview, let pictureId, original.messages.contains(where: { $0.id == pictureId }) {
+                    let candidate = id == pictureId ? original : messagesForNotification(transaction: transaction, id: pictureId, alwaysReturnMessage: false)
+                    if candidate.displayContents, let image = candidate.messages.first, image.id == pictureId {
+                        picture = EngineMessage(image)
+                    }
+                }
+                return (source.stableVersion, preview, original.sound != .none, picture)
+            }
+        }
+
         public func clearCloudDraftsInteractively() -> Signal<Void, NoError> {
         	return _internal_clearCloudDraftsInteractively(postbox: self.account.postbox, network: self.account.network, accountPeerId: self.account.peerId)
         }

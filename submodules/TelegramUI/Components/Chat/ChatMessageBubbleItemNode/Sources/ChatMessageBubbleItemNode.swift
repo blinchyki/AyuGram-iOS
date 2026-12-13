@@ -877,6 +877,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
     private var ephemeralBadgeIconNode: UIImageView?
 
     private let ayuOwnerBadge = UIImageView(image: ayuGramOwnerBadgeImage())
+    private var ayuBadgeKind: String?
+    private var ayuBadgeName = ""
     private var credibilityIconView: ComponentHostView<Empty>?
     private var credibilityIconComponent: EmojiStatusComponent?
     private var credibilityIconContent: EmojiStatusComponent.Content?
@@ -1531,6 +1533,9 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                     return .fail
                 }
 
+                if strongSelf.ayuBadgeContains(point) {
+                    return .waitForSingleTap
+                }
                 if let closeButtonNode = strongSelf.closeButtonNode {
                     if let _ = closeButtonNode.hitTest(strongSelf.view.convert(point, to: closeButtonNode.view), with: nil) {
                         return .fail
@@ -4433,7 +4438,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 hasTitleTopicNavigation: hasTitleTopicNavigation,
                 authorNameColor: authorNameColor,
                 layoutConstants: layoutConstants,
-                ayuOwner: ayuOwner,
+                ayuBadgeKind: ayuBadge,
+                ayuBadgeName: ayuBadge == nil ? "" : effectiveAuthor.map { EnginePeer($0).displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder) } ?? "",
                 ayuMember: ayuMember,
                 ayuBadgeImage: ayuBadgeImage,
                 currentCredibilityIcon: currentCredibilityIcon,
@@ -4521,7 +4527,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         hasTitleTopicNavigation: Bool,
         authorNameColor: UIColor?,
         layoutConstants: ChatMessageItemLayoutConstants,
-        ayuOwner: Bool,
+        ayuBadgeKind: String?,
+        ayuBadgeName: String,
         ayuMember: Bool,
         ayuBadgeImage: UIImage,
         currentCredibilityIcon: (EmojiStatusComponent.Content, UIColor?)?,
@@ -4567,6 +4574,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
             return
         }
         
+        strongSelf.ayuBadgeKind = ayuBadgeKind
+        strongSelf.ayuBadgeName = ayuBadgeName
         strongSelf.ayuOwnerBadge.image = ayuBadgeImage
         strongSelf.ayuOwnerBadge.isHidden = true
         strongSelf.currentInputParams = inputParams
@@ -5142,7 +5151,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 strongSelf.boostBadgeNode = nil
             }
             
-            strongSelf.ayuOwnerBadge.isHidden = !ayuOwner || nameNode.bounds.width == 0
+            strongSelf.ayuOwnerBadge.isHidden = ayuBadgeKind == nil || nameNode.bounds.width == 0
             if !strongSelf.ayuOwnerBadge.isHidden {
                 strongSelf.clippingNode.view.addSubview(strongSelf.ayuOwnerBadge)
                 let afterPremium = strongSelf.credibilityIconView?.frame.maxX ?? nameNode.frame.maxX
@@ -6922,6 +6931,11 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         }
     }
     
+    private func ayuBadgeContains(_ point: CGPoint) -> Bool {
+        return self.selectionNode == nil && !self.ayuOwnerBadge.isHidden
+            && self.ayuOwnerBadge.bounds.contains(self.view.convert(point, to: self.ayuOwnerBadge))
+    }
+
     private func gestureRecognized(gesture: TapLongTapOrDoubleTapGesture, location: CGPoint, recognizer: TapLongTapOrDoubleTapGestureRecognizer?) -> InternalBubbleTapAction? {
         var mediaMessage: Message?
         var forceOpen = false
@@ -6982,6 +6996,14 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         
         switch gesture {
             case .tap:
+                if self.ayuBadgeContains(location), let locale = self.item?.presentationData.strings.baseLanguageCode, let text = ayuGramBadgeDescription(kind: self.ayuBadgeKind, name: self.ayuBadgeName, locale: locale) {
+                    return .optionalAction({ [weak self] in
+                        guard let self else {
+                            return
+                        }
+                        ayuGramShowBadgeToast(markdown: text, from: self.view)
+                    })
+                }
                 if let nameNode = self.nameNode, nameNode.frame.contains(location) {
                     if let item = self.item {
                         for attribute in item.message.attributes {

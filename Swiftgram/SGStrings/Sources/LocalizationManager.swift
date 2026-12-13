@@ -126,6 +126,21 @@ public class SGLocalizationManager {
 
 public let i18n = SGLocalizationManager.shared.localizedString
 
+public func ayuGramBadgeDescription(kind: String?, name: String, locale: String) -> String? {
+    switch kind {
+    case "supporter":
+        return i18n("Ayu.BadgeSupported", locale, name)
+    case "updates":
+        return i18n("Ayu.BadgeResource", locale, "AyuGram iOS Updates")
+    case "peek":
+        return i18n("Ayu.BadgeResource", locale, "AyuGram iOS sneakpeek")
+    case "owner":
+        return i18n("Ayu.BadgeDeveloper", locale, name)
+    default:
+        return nil
+    }
+}
+
 
 public extension String {
     func i18n(_ locale: String = SGFallbackLocale, args: CVarArg...) -> String {
