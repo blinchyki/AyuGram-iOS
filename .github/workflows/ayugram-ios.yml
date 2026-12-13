@@ -1,6 +1,8 @@
 name: AyuGram iOS
 
 on:
+  push:
+    branches: [custom]
   workflow_dispatch:
     inputs:
       variant:
@@ -18,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ayugram-ios-${{ inputs.variant }}
+  group: ayugram-ios-${{ inputs.variant || 'custom' }}
   cancel-in-progress: false
 
 jobs:
@@ -28,7 +30,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        variant: ${{ fromJSON(inputs.variant == 'custom' && '["custom"]' || inputs.variant == 'standard' && '["standard"]' || '["standard","custom"]') }}
+        variant: ${{ fromJSON((inputs.variant || 'custom') == 'custom' && '["custom"]' || inputs.variant == 'standard' && '["standard"]' || '["standard","custom"]') }}
     # Set repository variable AYUGRAM_RUNNER to a larger macOS runner label if needed.
     runs-on: ${{ vars.AYUGRAM_RUNNER || 'xcode-27' }}
     timeout-minutes: 360
@@ -39,7 +41,7 @@ jobs:
       - name: Checkout source with submodules
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: ${{ (github.ref_name == 'standard' || github.ref_name == 'custom') && matrix.variant || matrix.variant == 'custom' && format('{0}-custom', github.ref_name) || github.ref_name }}
+          ref: ${{ github.event_name == 'push' && github.sha || (github.ref_name == 'standard' || github.ref_name == 'custom') && matrix.variant || matrix.variant == 'custom' && format('{0}-custom', github.ref_name) || github.ref_name }}
           submodules: recursive
           fetch-depth: 1
           persist-credentials: false
@@ -139,11 +141,11 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APP_BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
           AYUGRAM_VARIANT: ${{ matrix.variant }}
-          AYUGRAM_CONFIGURATION: ${{ inputs.configuration }}
+          AYUGRAM_CONFIGURATION: ${{ inputs.configuration || 'release_arm64' }}
         run: AYUGRAM_BAZEL_CACHE="$HOME/telegram-bazel-cache" python -u ci/ayugram_ci.py --source . --ci ci --output artifacts
 
       - name: Save Bazel cache
-        if: ${{ always() && (matrix.variant == 'standard' || inputs.variant == 'custom') }}
+        if: ${{ always() && (matrix.variant == 'standard' || (inputs.variant || 'custom') == 'custom') }}
         continue-on-error: true
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
