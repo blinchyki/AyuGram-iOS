@@ -5,10 +5,10 @@ workflows:
   ios-build:
     name: AyuGram iOS Build
     max_build_duration: 120
-    instance_type: mac_pro_m2  # M2 Mac Pro for faster builds
+    instance_type: mac_pro_m2
     environment:
       groups:
-        - ayugram_secrets  # Create this group in CodeMagic UI with secrets below
+        - ayugram_secrets
       vars:
         APP_BUNDLE_ID: "com.blinchyki.ayugram"
         XCODE_VERSION: "latest"
@@ -27,23 +27,16 @@ workflows:
     scripts:
       - name: Install dependencies
         script: |
-          # Install Bazel
           brew install bazel@$BAZEL_VERSION
           echo 'export PATH="/opt/homebrew/opt/bazel@$BAZEL_VERSION/bin:$PATH"' >> ~/.bash_profile
           source ~/.bash_profile
           bazel --version
-          
-          # Install Python dependencies for patcher
           pip3 install --user pyyaml
       
       - name: Clone build config and apply patches
         script: |
           cd $CM_BUILD_DIR
-          
-          # Clone ayugram-for-ios (contains patches and rebrand script)
           git clone --depth 1 https://github.com/blinchyki/ayugram-for-ios.git /tmp/build-config
-          
-          # Apply patches using the rebrand script
           cd /tmp/build-config
           python3 .github/scripts/rebrand_ayugram.py \
             --source-root $CM_BUILD_DIR \
@@ -56,19 +49,17 @@ workflows:
       - name: Configure Bazel Remote Cache (R2)
         script: |
           if [ -n "$R2_ACCOUNT_ID" ] && [ -n "$R2_BUCKET" ]; then
-            cat >> .bazelrc <<EOF
+            cat >> .bazelrc <<'BAZEL_EOF'
 # Remote Cache Configuration
 build --remote_cache=https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${R2_BUCKET}
 build --remote_upload_local_results=true
 build --remote_timeout=60s
 build --remote_retries=3
 build --remote_http_compression=gzip
-# Auth via credentials file
 build --google_credentials=/tmp/r2_credentials.json
-EOF
+BAZEL_EOF
             
-            # Create R2 credentials file
-            cat > /tmp/r2_credentials.json <<EOF
+            cat > /tmp/r2_credentials.json <<'CREDS_EOF'
 {
   "type": "s3",
   "access_key_id": "${R2_ACCESS_KEY_ID}",
@@ -76,7 +67,7 @@ EOF
   "endpoint": "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com",
   "region": "auto"
 }
-EOF
+CREDS_EOF
             echo "Remote cache configured for R2 bucket: $R2_BUCKET"
           else
             echo "R2 credentials not set, using local cache only"
@@ -84,7 +75,6 @@ EOF
       
       - name: Configure Telegram API
         script: |
-          # Create local config with API credentials
           cat > $CM_BUILD_DIR/Swiftgram/SGSimpleSettings/Resources/APIKeys.xcconfig <<EOF
 TELEGRAM_API_ID = ${TELEGRAM_API_ID}
 TELEGRAM_API_HASH = "${TELEGRAM_API_HASH}"
@@ -94,8 +84,6 @@ EOF
       - name: Build device IPA with Bazel
         script: |
           cd $CM_BUILD_DIR
-          
-          # Build release ARM64 IPA
           bazel build \
             --config=release_arm64 \
             --define=APP_BUNDLE_ID=$APP_BUNDLE_ID \
@@ -105,26 +93,18 @@ EOF
       - name: Export IPA
         script: |
           cd $CM_BUILD_DIR
-          
-          # Find the built IPA
           IPA_PATH=$(find bazel-bin -name "*.ipa" -type f | head -1)
-          
           if [ -z "$IPA_PATH" ]; then
             echo "ERROR: IPA not found!"
             find bazel-bin -type f -name "*.ipa" 2>/dev/null || true
             exit 1
           fi
-          
-          # Copy to artifacts directory
           mkdir -p $CM_ARTIFACTS_DIR
           cp "$IPA_PATH" "$CM_ARTIFACTS_DIR/AyuGram-${CM_BUILD_NUMBER}-unsigned.ipa"
-          
-          # Also copy dSYM for debugging
           DSYM_PATH=$(find bazel-bin -name "*.dSYM" -type d | head -1)
           if [ -n "$DSYM_PATH" ]; then
             cp -R "$DSYM_PATH" "$CM_ARTIFACTS_DIR/"
           fi
-          
           echo "IPA exported to: $CM_ARTIFACTS_DIR/AyuGram-${CM_BUILD_NUMBER}-unsigned.ipa"
           ls -lh "$CM_ARTIFACTS_DIR/"
       
@@ -156,29 +136,4 @@ EOF
         notify:
           success: true
           failure: true
-      # App Store Connect / TestFlight publishing (optional)
-      # app_store_connect:
-      #   api_key: $APP_STORE_CONNECT_API_KEY
-      #   api_key_id: $APP_STORE_CONNECT_API_KEY_ID
-      #   api_issuer_id: $APP_STORE_CONNECT_ISSUER_ID
-
-# Required Environment Variables (create group "ayugram_secrets" in CodeMagic UI):
-#
-# TELEGRAM_API_ID          - Your Telegram API ID (integer)
-# TELEGRAM_API_HASH        - Your Telegram API Hash (string)
-# APP_BUNDLE_ID            - com.blinchyki.ayugram (or your custom)
-#
-# Optional (for Remote Cache - Cloudflare R2):
-# R2_ACCOUNT_ID            - Cloudflare Account ID
-# R2_ACCESS_KEY_ID         - R2 API Access Key ID
-# R2_SECRET_ACCESS_KEY     - R2 API Secret Access Key
-# R2_BUCKET                - ayugram-bazel-cache
-#
-# Optional (for notifications):
-# NOTIFICATION_EMAIL       - Your email for build notifications
-#
-# Optional (for App Store Connect publishing):
-# APP_STORE_CONNECT_API_KEY
-# APP_STORE_CONNECT_API_KEY_ID
-# APP_STORE_CONNECT_ISSUER_ID
 
