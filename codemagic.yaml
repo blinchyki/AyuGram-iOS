@@ -63,11 +63,15 @@ workflows:
           case "$APP_BUNDLE_ID" in *[!a-zA-Z0-9.-]* ) echo "Invalid bundle ID"; exit 1 ;; esac
           mkdir -p $CM_BUILD_DIR/Swiftgram/SGSimpleSettings/Resources
           umask 077
-          cat > $CM_BUILD_DIR/Swiftgram/SGSimpleSettings/Resources/APIKeys.xcconfig <<EOF
-TELEGRAM_API_ID = ${TELEGRAM_API_ID}
-TELEGRAM_API_HASH = "${TELEGRAM_API_HASH}"
-EOF
-          chmod 600 "$CM_BUILD_DIR/Swiftgram/SGSimpleSettings/Resources/APIKeys.xcconfig"
+          python3 -c "
+import os
+api_id = os.getenv('TELEGRAM_API_ID', '')
+api_hash = os.getenv('TELEGRAM_API_HASH', '')
+content = 'TELEGRAM_API_ID = ' + api_id + '\nTELEGRAM_API_HASH = \"' + api_hash + '\"\n'
+with open(os.getenv('CM_BUILD_DIR') + '/Swiftgram/SGSimpleSettings/Resources/APIKeys.xcconfig', 'w') as f:
+    f.write(content)
+import os; os.chmod(os.getenv('CM_BUILD_DIR') + '/Swiftgram/SGSimpleSettings/Resources/APIKeys.xcconfig', 0o600)
+"
       
       - name: Build IPA
         script: |
