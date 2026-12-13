@@ -47,26 +47,11 @@ workflows:
       - name: Configure R2 cache
         script: |
           set -euo pipefail
-          # Validate inputs
           validate() { case "$1" in *[!a-zA-Z0-9._-]* ) return 1 ;; * ) return 0 ;; esac; }
-          if [ -n "${R2_ACCOUNT_ID:-}" ] && [ -n "${R2_BUCKET:-}" ] && \
-             validate "$R2_ACCOUNT_ID" && validate "$R2_BUCKET"; then
-            printf '%s\n' \
-              '# Remote Cache' \
-              'build --remote_cache=https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${R2_BUCKET}' \
-              'build --remote_upload_local_results=true' \
-              'build --remote_timeout=60s' \
-              'build --remote_retries=3' \
-              'build --remote_http_compression=gzip' \
-              'build --google_credentials=/tmp/r2_credentials.json' \
-              >> .bazelrc
+          if [ -n "${R2_ACCOUNT_ID:-}" ] && [ -n "${R2_BUCKET:-}" ] && validate "$R2_ACCOUNT_ID" && validate "$R2_BUCKET"; then
+            printf '%s\n' '# Remote Cache' 'build --remote_cache=https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${R2_BUCKET}' 'build --remote_upload_local_results=true' 'build --remote_timeout=60s' 'build --remote_retries=3' 'build --remote_http_compression=gzip' 'build --google_credentials=/tmp/r2_credentials.json' >> .bazelrc
             umask 077
-            python3 -c "
-import json, os
-creds = {'type':'s3','access_key_id':os.getenv('R2_ACCESS_KEY_ID',''),'secret_access_key':os.getenv('R2_SECRET_ACCESS_KEY',''),'endpoint':'https://'+os.getenv('R2_ACCOUNT_ID','')+'.r2.cloudflarestorage.com','region':'auto'}
-with open('/tmp/r2_credentials.json','w') as f: json.dump(creds,f)
-import os; os.chmod('/tmp/r2_credentials.json',0o600)
-"
+            python3 -c "import json,os;creds={'type':'s3','access_key_id':os.getenv('R2_ACCESS_KEY_ID',''),'secret_access_key':os.getenv('R2_SECRET_ACCESS_KEY',''),'endpoint':'https://'+os.getenv('R2_ACCOUNT_ID','')+'.r2.cloudflarestorage.com','region':'auto'};open('/tmp/r2_credentials.json','w').write(json.dumps(creds));import os;os.chmod('/tmp/r2_credentials.json',0o600)"
             echo "R2 cache configured"
           else
             echo "No R2 credentials, using local cache"
@@ -88,10 +73,7 @@ EOF
         script: |
           set -euo pipefail
           cd $CM_BUILD_DIR
-          bazel build --config=release_arm64 \
-            --define=APP_BUNDLE_ID="${APP_BUNDLE_ID}" \
-            --define=APP_NAME=AyuGram \
-            //Telegram/Telegram-iOS:AyuGram
+          bazel build --config=release_arm64 --define=APP_BUNDLE_ID="${APP_BUNDLE_ID}" --define=APP_NAME=AyuGram //Telegram/Telegram-iOS:AyuGram
       
       - name: Export artifacts
         script: |
