@@ -1,6 +1,3 @@
-# CodeMagic build configuration for AyuGram iOS
-# Place this file in the root of blinchyki/AyuGram-iOS repository (branch: standard)
-
 workflows:
   ios-build:
     name: AyuGram iOS Build
@@ -11,7 +8,6 @@ workflows:
         - ayugram_secrets
       vars:
         APP_BUNDLE_ID: "com.blinchyki.ayugram"
-        XCODE_VERSION: "latest"
         BAZEL_VERSION: "9.2.0"
     triggering:
       events:
@@ -25,16 +21,18 @@ workflows:
           include: false
       cancel_previous_builds: true
     scripts:
-      - name: Install dependencies
+      - name: Setup
         script: |
+          set -euo pipefail
           brew install bazel@$BAZEL_VERSION
           echo 'export PATH="/opt/homebrew/opt/bazel@$BAZEL_VERSION/bin:$PATH"' >> ~/.bash_profile
           source ~/.bash_profile
           bazel --version
           pip3 install --user pyyaml
       
-      - name: Clone build config and apply patches
+      - name: Apply patches
         script: |
+          set -euo pipefail
           cd $CM_BUILD_DIR
           git clone --depth 1 https://github.com/blinchyki/ayugram-for-ios.git /tmp/build-config
           cd /tmp/build-config
@@ -46,22 +44,15 @@ workflows:
             --version-name "13.5" \
             --version-code 201101
       
-      - name: Configure Bazel Remote Cache (R2)
+      - name: Configure R2 cache
         script: |
-          # Validate R2 inputs to prevent injection
-          validate_input() {
-            case "$1" in
-              *[!a-zA-Z0-9._-]* ) return 1 ;;
-              * ) return 0 ;;
-            esac
-          }
-          
-          if [ -n "$R2_ACCOUNT_ID" ] && [ -n "$R2_BUCKET" ] && \
-             validate_input "$R2_ACCOUNT_ID" && validate_input "$R2_BUCKET"; then
-            
-            # Write bazelrc - use printf to avoid heredoc parsing issues
+          set -euo pipefail
+          # Validate inputs
+          validate() { case "$1" in *[!a-zA-Z0-9._-]* ) return 1 ;; * ) return 0 ;; esac; }
+          if [ -n "${R2_ACCOUNT_ID:-}" ] && [ -n "${R2_BUCKET:-}" ] && \
+             validate "$R2_ACCOUNT_ID" && validate "$R2_BUCKET"; then
             printf '%s\n' \
-              '# Remote Cache Configuration' \
+              '# Remote Cache' \
               'build --remote_cache=https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${R2_BUCKET}' \
               'build --remote_upload_local_results=true' \
               'build --remote_timeout=60s' \
@@ -69,35 +60,22 @@ workflows:
               'build --remote_http_compression=gzip' \
               'build --google_credentials=/tmp/r2_credentials.json' \
               >> .bazelrc
-            
-            # Write credentials with restrictive permissions (0600)
             umask 077
-            cat > /tmp/r2_credentials.json <<'CREDS_EOF'
-{
-  "type": "s3",
-  "access_key_id": "${R2_ACCESS_KEY_ID}",
-  "secret_access_key": "${R2_SECRET_ACCESS_KEY}",
-  "endpoint": "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com",
-  "region": "auto"
-}
-CREDS_EOF
-            chmod 600 /tmp/r2_credentials.json
-            echo "Remote cache configured for R2 bucket: $R2_BUCKET"
+            python3 -c "
+import json, os
+creds = {'type':'s3','access_key_id':os.getenv('R2_ACCESS_KEY_ID',''),'secret_access_key':os.getenv('R2_SECRET_ACCESS_KEY',''),'endpoint':'https://'+os.getenv('R2_ACCOUNT_ID','')+'.r2.cloudflarestorage.com','region':'auto'}
+with open('/tmp/r2_credentials.json','w') as f: json.dump(creds,f)
+import os; os.chmod('/tmp/r2_credentials.json',0o600)
+"
+            echo "R2 cache configured"
           else
-            echo "R2 credentials not set or invalid, using local cache only"
+            echo "No R2 credentials, using local cache"
           fi
       
-      - name: Configure Telegram API
+      - name: Configure API keys
         script: |
-          # Validate bundle ID format
-          case "$APP_BUNDLE_ID" in
-            *[!a-zA-Z0-9.-]* )
-              echo "ERROR: Invalid APP_BUNDLE_ID format"
-              exit 1
-              ;;
-          esac
-          
-          # Write API keys with restrictive permissions
+          set -euo pipefail
+          case "$APP_BUNDLE_ID" in *[!a-zA-Z0-9.-]* ) echo "Invalid bundle ID"; exit 1 ;; esac
           mkdir -p $CM_BUILD_DIR/Swiftgram/SGSimpleSettings/Resources
           umask 077
           cat > $CM_BUILD_DIR/Swiftgram/SGSimpleSettings/Resources/APIKeys.xcconfig <<EOF
@@ -105,50 +83,28 @@ TELEGRAM_API_ID = ${TELEGRAM_API_ID}
 TELEGRAM_API_HASH = "${TELEGRAM_API_HASH}"
 EOF
           chmod 600 "$CM_BUILD_DIR/Swiftgram/SGSimpleSettings/Resources/APIKeys.xcconfig"
-          echo "Telegram API configured"
       
-      - name: Build device IPA with Bazel
+      - name: Build IPA
         script: |
+          set -euo pipefail
           cd $CM_BUILD_DIR
-          # APP_BUNDLE_ID already validated above
-          bazel build \
-            --config=release_arm64 \
+          bazel build --config=release_arm64 \
             --define=APP_BUNDLE_ID="${APP_BUNDLE_ID}" \
             --define=APP_NAME=AyuGram \
             //Telegram/Telegram-iOS:AyuGram
       
-      - name: Export IPA
+      - name: Export artifacts
         script: |
+          set -euo pipefail
           cd $CM_BUILD_DIR
           IPA_PATH=$(find bazel-bin -name "*.ipa" -type f | head -1)
-          if [ -z "$IPA_PATH" ]; then
-            echo "ERROR: IPA not found!"
-            find bazel-bin -type f -name "*.ipa" 2>/dev/null || true
-            exit 1
-          fi
+          [ -z "$IPA_PATH" ] && { echo "IPA not found"; exit 1; }
           mkdir -p $CM_ARTIFACTS_DIR
           cp "$IPA_PATH" "$CM_ARTIFACTS_DIR/AyuGram-${CM_BUILD_NUMBER}-unsigned.ipa"
           DSYM_PATH=$(find bazel-bin -name "*.dSYM" -type d | head -1)
-          if [ -n "$DSYM_PATH" ]; then
-            cp -R "$DSYM_PATH" "$CM_ARTIFACTS_DIR/"
-          fi
-          echo "IPA exported to: $CM_ARTIFACTS_DIR/AyuGram-${CM_BUILD_NUMBER}-unsigned.ipa"
-          ls -lh "$CM_ARTIFACTS_DIR/"
-      
-      - name: Generate build manifest
-        script: |
+          [ -n "$DSYM_PATH" ] && cp -R "$DSYM_PATH" "$CM_ARTIFACTS_DIR/"
           cat > $CM_ARTIFACTS_DIR/build-manifest.json <<EOF
-{
-  "build_number": ${CM_BUILD_NUMBER},
-  "version": "13.5",
-  "bundle_id": "${APP_BUNDLE_ID}",
-  "branch": "${CM_BRANCH}",
-  "commit": "${CM_COMMIT}",
-  "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-  "bazel_version": "$(bazel --version)",
-  "xcode_version": "$(xcodebuild -version | head -1)",
-  "ipafilename": "AyuGram-${CM_BUILD_NUMBER}-unsigned.ipa"
-}
+{"build_number":${CM_BUILD_NUMBER},"version":"13.5","bundle_id":"${APP_BUNDLE_ID}","branch":"${CM_BRANCH}","commit":"${CM_COMMIT}","timestamp":"$(date -u +%Y-%m-%dT%H:%M:%SZ)","bazel_version":"$(bazel --version)","xcode_version":"$(xcodebuild -version | head -1)","ipafilename":"AyuGram-${CM_BUILD_NUMBER}-unsigned.ipa"}
 EOF
     
     artifacts:
