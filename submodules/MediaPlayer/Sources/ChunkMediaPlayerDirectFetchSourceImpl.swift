@@ -281,6 +281,8 @@ private final class FFMpegLookaheadReader {
             
             if min(currentAudioPtsSecondsAdvanced, currentVideoPtsSecondsAdvanced) >= 0.1 {
                 self.reportStateIfNeeded()
+                currentAudioPtsSecondsAdvanced = 0.0
+                currentVideoPtsSecondsAdvanced = 0.0
             }
         }
         

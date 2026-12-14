@@ -211,6 +211,7 @@ final class VideoRecorder {
 
     private static let minimumDuration: Double = 1.5
     private static let maximumPendingAudioDuration: Double = 1.0
+    private static let audioStopDrainInterval: Double = 0.02
     private static let transitionDuration: Double = 0.2
     private static let singleCameraRetimingTimeout: Double = 0.5
 
@@ -233,7 +234,7 @@ final class VideoRecorder {
     private var audioInput: AVAssetWriterInput?
     private var audioFormatDescription: CMFormatDescription?
 
-    private var pendingFirstVideoFrame: PendingVideoFrame?
+    private var pendingStartVideoFrame: PendingVideoFrame?
     private var pendingAudioBuffers: [PendingAudioSample] = []
 
     private var recordingStartTime: CMTime?
@@ -247,6 +248,7 @@ final class VideoRecorder {
     private var stopRequested = false
     private var videoReachedStopTarget = false
     private var audioReachedStopTarget: Bool
+    private var audioStopDrainScheduled = false
 
     private var activePosition: Camera.Position
     private var transition: VideoTransition?
@@ -471,11 +473,16 @@ final class VideoRecorder {
             return
         }
 
-        if self.assetWriter == nil {
-            if self.pendingFirstVideoFrame == nil {
-                self.pendingFirstVideoFrame = frame
+        if self.state == .arming {
+            guard frame.source.position == self.activePosition else {
+                return
             }
-            self.prepareWriterIfNeeded(firstVideoFrame: frame)
+            if let pending = self.pendingStartVideoFrame,
+               pending.source.position == frame.source.position,
+               pending.presentationTime >= frame.presentationTime {
+                return
+            }
+            self.pendingStartVideoFrame = frame
             self.tryStartWriting()
             return
         }
@@ -535,9 +542,6 @@ final class VideoRecorder {
 
         if self.audioFormatDescription == nil {
             self.audioFormatDescription = formatDescription
-            if self.assetWriter != nil {
-                self.addAudioInputIfPossible(formatDescription: formatDescription)
-            }
         }
 
         self.pendingAudioBuffers.append(PendingAudioSample(
@@ -583,6 +587,7 @@ final class VideoRecorder {
         self.mediaQueue.asyncAfter(deadline: .now() + deadlineDelay) { [weak self] in
             self?.finishAtDeadline()
         }
+        self.drainPendingAudioBuffers()
         self.maybeFinish()
     }
 
@@ -595,7 +600,7 @@ final class VideoRecorder {
         self.assetWriter?.cancelWriting()
         self.discardSingleCameraSwitch()
         self.pendingAudioBuffers.removeAll()
-        self.pendingFirstVideoFrame = nil
+        self.pendingStartVideoFrame = nil
         self.latestBackFrame = nil
         self.latestFrontFrame = nil
         try? FileManager.default.removeItem(at: self.url)
@@ -771,8 +776,19 @@ final class VideoRecorder {
 
     private func tryStartWriting() {
         guard self.state == .arming,
-              let assetWriter = self.assetWriter,
-              let pendingFirstVideoFrame = self.pendingFirstVideoFrame,
+              let frame = self.pendingStartVideoFrame,
+              frame.source.position == self.activePosition else {
+            return
+        }
+        if self.hasAudio {
+            let frameDuration = CMTime(seconds: 1.0 / self.frameRate, preferredTimescale: 60_000)
+            guard let firstAudio = self.pendingAudioBuffers.first,
+                  firstAudio.timelinePresentationTime <= frame.presentationTime + frameDuration else {
+                return
+            }
+        }
+        self.prepareWriterIfNeeded(firstVideoFrame: frame)
+        guard self.state == .arming, let assetWriter = self.assetWriter,
               !self.hasAudio || self.audioInput != nil else {
             return
         }
@@ -782,11 +798,11 @@ final class VideoRecorder {
             self.fail()
             return
         }
-        assetWriter.startSession(atSourceTime: pendingFirstVideoFrame.presentationTime)
+        assetWriter.startSession(atSourceTime: frame.presentationTime)
         self.state = self.stopRequested ? .stopping : .writing
-        self.pendingFirstVideoFrame = nil
+        self.pendingStartVideoFrame = nil
 
-        self.appendPreparedVideoFrame(pendingFirstVideoFrame)
+        self.appendPreparedVideoFrame(frame)
         self.drainPendingAudioBuffers()
     }
 
@@ -930,8 +946,7 @@ final class VideoRecorder {
             return
         }
 
-        while !self.pendingAudioBuffers.isEmpty && audioInput.isReadyForMoreMediaData {
-            let sample = self.pendingAudioBuffers[0]
+        while let sample = self.pendingAudioBuffers.first {
             if sample.timelinePresentationTime < recordingStartTime {
                 self.pendingAudioBuffers.removeFirst()
                 continue
@@ -940,6 +955,9 @@ final class VideoRecorder {
                 self.audioReachedStopTarget = true
                 self.pendingAudioBuffers.removeFirst()
                 continue
+            }
+            guard audioInput.isReadyForMoreMediaData else {
+                break
             }
             guard audioInput.append(sample.sampleBuffer) else {
                 self.log?("audio sample not appended: \(self.assetWriter?.error.map { String(describing: $0) } ?? "no error")")
@@ -1008,14 +1026,37 @@ final class VideoRecorder {
     }
 
     private func maybeFinish() {
-        guard self.stopRequested,
-              self.videoReachedStopTarget,
+        guard self.state == .stopping else {
+            return
+        }
+        if !self.pendingAudioBuffers.isEmpty {
+            self.scheduleAudioStopDrain()
+            return
+        }
+        guard self.videoReachedStopTarget,
               self.audioReachedStopTarget,
-              self.pendingAudioBuffers.isEmpty,
               !(self.singleCameraSwitch.map { $0.isCommitted && !$0.isResolved } ?? false) else {
             return
         }
         self.finishWriting()
+    }
+
+    private func scheduleAudioStopDrain() {
+        guard !self.audioStopDrainScheduled, self.recordingStartTime != nil else {
+            return
+        }
+        self.audioStopDrainScheduled = true
+        self.mediaQueue.asyncAfter(deadline: .now() + Self.audioStopDrainInterval) { [weak self] in
+            guard let self else {
+                return
+            }
+            self.audioStopDrainScheduled = false
+            guard self.state == .stopping, !self.pendingAudioBuffers.isEmpty else {
+                return
+            }
+            self.drainPendingAudioBuffers()
+            self.maybeFinish()
+        }
     }
 
     private func finishAtDeadline() {
@@ -1025,6 +1066,10 @@ final class VideoRecorder {
         }
         guard self.assetWriter?.status == .writing, self.lastVideoTime != nil else {
             self.fail()
+            return
+        }
+        self.drainPendingAudioBuffers()
+        guard self.state == .stopping else {
             return
         }
         self.pendingAudioBuffers.removeAll()
@@ -1077,7 +1122,7 @@ final class VideoRecorder {
         self.assetWriter?.cancelWriting()
         self.discardSingleCameraSwitch()
         self.pendingAudioBuffers.removeAll()
-        self.pendingFirstVideoFrame = nil
+        self.pendingStartVideoFrame = nil
         try? FileManager.default.removeItem(at: self.url)
         self.runtimeFailure(error)
         self.complete(.failed)
