@@ -1,6 +1,8 @@
 import Foundation
 import SwiftSignalKit
+import SGSimpleSettings
 import TelegramCore
+import TelegramPresentationData
 import TelegramUIPreferences
 import AccountContext
 import PhotoResources
@@ -10,6 +12,30 @@ import UniversalMediaPlayer
 import ChatMessageInteractiveMediaNode
 import ChatMessageAnimatedStickerItemNode
 import TelegramUniversalVideoContent
+
+private func historyPrefetchPowerLimited() -> Signal<Bool, NoError> {
+    return Signal<Bool, NoError> { subscriber in
+        let update = {
+            let process = ProcessInfo.processInfo
+            let thermal = process.thermalState
+            let lowPower = AyuGramPower.lowPowerAsHeat && process.isLowPowerModeEnabled
+            subscriber.putNext(AyuGramPower.thermalAdaptive && (thermal == .serious || thermal == .critical || lowPower))
+        }
+        let observers = [ProcessInfo.thermalStateDidChangeNotification, Notification.Name.NSProcessInfoPowerStateDidChange, AyuGramPower.didChange].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                update()
+            }
+        }
+        update()
+        return ActionDisposable {
+            for observer in observers {
+                NotificationCenter.default.removeObserver(observer)
+            }
+        }
+    }
+    |> runOn(Queue.mainQueue())
+    |> distinctUntilChanged
+}
 
 private final class PrefetchMediaContext {
     let fetchDisposable = MetaDisposable()
@@ -95,18 +121,33 @@ private final class PrefetchManagerInnerImpl {
             return prefetchItems
         }
         
-        self.listDisposable = (combineLatest(orderedPreloadMedia, sharedContext.automaticMediaDownloadSettings, networkType, ayuGramBackgroundLeanSignal())
-        |> deliverOn(self.queue)).startStrict(next: { [weak self] orderedPreloadMedia, automaticDownloadSettings, networkType, isLean in
-            self?.updateOrderedPreloadMedia(isLean ? [] : orderedPreloadMedia, automaticDownloadSettings: automaticDownloadSettings, networkType: networkType)
+        let preloadSettings = sharedContext.automaticMediaDownloadSettings
+        |> mapToSignal { settings -> Signal<(settings: MediaAutoDownloadSettings, allowHistory: Bool), NoError> in
+            guard settings.energyUsageSettings.autodownloadInBackground else {
+                return .single((settings, false))
+            }
+            return automaticEnergyUsageShouldBeOn(settings: settings)
+            |> map { powerSaving in
+                return (settings, !powerSaving)
+            }
+        }
+
+        self.listDisposable = (combineLatest(orderedPreloadMedia, preloadSettings, networkType, ayuGramBackgroundLeanSignal(), historyPrefetchPowerLimited())
+        |> deliverOn(self.queue)).startStrict(next: { [weak self] orderedPreloadMedia, preloadSettings, networkType, isLean, powerLimited in
+            self?.updateOrderedPreloadMedia(isLean ? [] : orderedPreloadMedia, automaticDownloadSettings: preloadSettings.settings, networkType: networkType, allowHistory: preloadSettings.allowHistory && !powerLimited)
         })
     }
     
     deinit {
         assert(self.queue.isCurrent())
         self.listDisposable?.dispose()
+        self.preloadGreetingStickerDisposable.dispose()
+        for context in self.contexts.values {
+            context.fetchDisposable.dispose()
+        }
     }
     
-    private func updateOrderedPreloadMedia(_ items: [PrefetchMediaItem], automaticDownloadSettings: MediaAutoDownloadSettings, networkType: MediaAutoDownloadNetworkType) {
+    private func updateOrderedPreloadMedia(_ items: [PrefetchMediaItem], automaticDownloadSettings: MediaAutoDownloadSettings, networkType: MediaAutoDownloadNetworkType, allowHistory: Bool) {
         #if DEBUG
         if "".isEmpty {
             return
@@ -117,6 +158,9 @@ private final class PrefetchManagerInnerImpl {
         for mediaItem in items {
             switch mediaItem {
                 case let .chatHistory(mediaItem):
+                    guard allowHistory || mediaItem.preloadIndex.isPriority else {
+                        continue
+                    }
                     guard let id = mediaItem.media.media.id else {
                         continue
                     }

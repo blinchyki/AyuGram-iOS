@@ -43,6 +43,8 @@
 "Ayu.UpdateQuestion" = "Оновити AyuGram?";
 "Ayu.UpdateQuestionInfo" = "Версію %@ буде завантажено та встановлено.";
 "Ayu.LiveContainerUpdate" = "Щоб оновити, запустіть AyuGram у режимі Multitask (затисніть застосунок у LiveContainer) і спробуйте ще раз.";
+"Ayu.SideStoreFileUpdate" = "Збережіть IPA у «Файли». Потім у SideStore відкрийте My Apps → + і виберіть завантажений файл. Не вибирайте Install from URL і не видаляйте поточну AyuGram.";
+"Ayu.SideStoreDownloadIPA" = "Завантажити IPA";
 "Ayu.NotificationsSection" = "Сповіщення";
 "Ayu.BarkSetUp" = "Налаштувати сповіщення Bark";
 "Ayu.BarkConnected" = "Сповіщення Bark: увімк.";

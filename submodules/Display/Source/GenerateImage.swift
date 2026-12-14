@@ -1,6 +1,5 @@
 import Foundation
 import UIKit
-import Accelerate
 import AsyncDisplayKit
 import CoreMedia
 
@@ -75,18 +74,11 @@ public func generateGrayscaleAlphaMaskImage(image: UIImage) -> UIImage? {
     context.scaleBy(x: selectedScale, y: selectedScale)
     
     withImageBytes(image: image, { pixels, width, height, imageBytesPerRow in
-        var src = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: pixels), height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: imageBytesPerRow)
-        
-        let permuteMap: [UInt8] = [3, 2, 1, 0]
-        vImagePermuteChannels_ARGB8888(&src, &src, permuteMap, vImage_Flags(kvImageDoNotTile))
-        vImageUnpremultiplyData_ARGB8888(&src, &src, vImage_Flags(kvImageDoNotTile))
-        
-        for y in 0 ..< Int(scaledSize.height) {
+        for y in 0 ..< height {
             let srcRowBytes = pixels.advanced(by: y * imageBytesPerRow)
             let dstRowBytes = bytes.advanced(by: y * bytesPerRow)
-            for x in 0 ..< Int(scaledSize.width) {
-                let a = srcRowBytes.advanced(by: x * 4 + 0).pointee
-                dstRowBytes.advanced(by: x).pointee = 0xff &- a
+            for x in 0 ..< width {
+                dstRowBytes[x] = 0xff &- srcRowBytes[x * 4 + 3]
             }
         }
     })
@@ -760,9 +752,14 @@ public class DrawingContext {
             
             switch mode {
             case .Alpha:
+                guard width > 0 && height > 0 else {
+                    return
+                }
+                let srcBytes = other.bytes
+                let dstBytes = self.bytes
                 while dstY < maxDstY {
-                    let srcLine = other.bytes.advanced(by: max(0, srcY) * other.bytesPerRow).assumingMemoryBound(to: UInt32.self)
-                    let dstLine = self.bytes.advanced(by: max(0, dstY) * self.bytesPerRow).assumingMemoryBound(to: UInt32.self)
+                    let srcLine = srcBytes.advanced(by: srcY * other.bytesPerRow).assumingMemoryBound(to: UInt32.self)
+                    let dstLine = dstBytes.advanced(by: dstY * self.bytesPerRow).assumingMemoryBound(to: UInt32.self)
                     
                     var dx = dstX
                     var sx = srcX

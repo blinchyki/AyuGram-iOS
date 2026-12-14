@@ -1744,6 +1744,12 @@ final class CoreListChatHistoryBackend: ASDisplayNode, ChatHistoryListViewBacken
     //
     // See `visibleBand` for why the band reads currentSize/currentInsets.
     func forEachVisibleItemNode(_ f: (ASDisplayNode) -> Void) {
+        self.forEachVisibleItemNodeWithFrame { node, _ in
+            f(node)
+        }
+    }
+
+    func forEachVisibleItemNodeWithFrame(_ f: (ListViewItemNode, CGRect) -> Void) {
         let band = self.visibleBand
         for hostView in self.itemNodeHostViews {
             guard let itemNode = hostView.itemNode else {
@@ -1751,7 +1757,7 @@ final class CoreListChatHistoryBackend: ASDisplayNode, ChatHistoryListViewBacken
             }
             let frame = self.listFrame(of: hostView)
             if frame.maxY > band.top && frame.minY < band.bottom {
-                f(itemNode)
+                f(itemNode, frame)
             }
         }
     }

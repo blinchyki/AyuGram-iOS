@@ -128,6 +128,14 @@ def check_update_installers(source: Path):
     # Without TrollStore the Magnifier scheme opens the system Magnifier.
     assert prompt.count('apple-magnifier://') == 1 and 'if ayuGramInstalledByTrollStore, let url = URL(string: "apple-magnifier://' in prompt
     assert '/releases/tag/' in prompt, 'Without an installer the release page opens'
+    assert 'sidestore://install?' not in prompt, 'SideStore URL installs treat the IPA filename as its bundle ID'
+    assert 'bundle-name=builtinSideStore&open-url=' not in prompt, 'Bundled SideStore uses the same URL install logic'
+    assert 'if isInstalled("sidestore")' in prompt and 'if hasLiveContainer' in prompt
+    download = declaration(prompt, 'private func ayuGramDownloadForSideStore(')
+    assert 'UIApplication.shared.open(ipaURL' in download, 'SideStore receives a local IPA via Files'
+    for locale in ['en', 'ru', 'uk']:
+        strings = (source / f'Swiftgram/SGStrings/Strings/{locale}.lproj/SGLocalizable.strings').read_text()
+        assert '"Ayu.SideStoreFileUpdate"' in strings and '"Ayu.SideStoreDownloadIPA"' in strings
     for plist in ['Telegram-iOS/Info.plist', 'Telegram-iOS/InfoBazel.plist', 'BUILD']:
         text = (source / 'Telegram' / plist).read_text()
         for scheme in re.findall(r'\("([a-z]+)", \{ "\1://', prompt):

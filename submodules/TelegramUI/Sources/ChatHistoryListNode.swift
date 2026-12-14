@@ -4459,13 +4459,19 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             }
         }
         
-        var rows: [ChatHistoryVisibleReadRow] = []
-        self.forEachVisibleMessageItemNode { itemNode in
-            if let item = itemNode.item, let itemFrame = self.listView.itemNodeFrame(itemNode) {
-                rows.append(ChatHistoryVisibleReadRow(frame: itemFrame, messages: item.content.map { $0.0.index }))
+        var accumulator = ChatHistoryVisibleReadIndexAccumulator(topInset: self.insets.top, lastMessageId: lastMessageId, isThread: self.chatLocation.threadId != nil)
+        self.listView.forEachVisibleItemNodeWithFrame { node, frame in
+            guard let item = (node as? ChatMessageItemView)?.item else {
+                return
+            }
+            switch item.content {
+            case let .message(message, _, _, _, _):
+                accumulator.add(frame: frame, message: message.index)
+            case let .group(messages):
+                accumulator.add(frame: frame, messages: messages.lazy.map { $0.0.index })
             }
         }
-        if let maxMessage = chatHistoryMaxVisibleReadIndex(rows: rows, topInset: self.insets.top, lastMessageId: lastMessageId, isThread: self.chatLocation.threadId != nil) {
+        if let maxMessage = accumulator.maxMessage {
             self.updateMaxVisibleReadIncomingMessageIndex(maxMessage)
         }
     }

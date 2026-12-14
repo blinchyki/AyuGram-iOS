@@ -249,6 +249,7 @@ public protocol ChatHistoryListViewBackend: ASDisplayNode {
 
     func forEachItemNode(_ f: (ASDisplayNode) -> Void)
     func forEachVisibleItemNode(_ f: (ASDisplayNode) -> Void)
+    func forEachVisibleItemNodeWithFrame(_ f: (ListViewItemNode, CGRect) -> Void)
     func enumerateItemNodes(_ f: (ASDisplayNode) -> Bool)
     func forEachItemHeaderNode(_ f: (ListViewItemHeaderNode) -> Void)
 
@@ -270,6 +271,14 @@ public protocol ChatHistoryListViewBackend: ASDisplayNode {
 // `public extension ListView { ... }` block in ListViewProtocol.swift — provide the default-argument
 // convenience overloads that ChatHistoryListNodeImpl relies on. They forward to the full requirement.
 public extension ChatHistoryListViewBackend {
+    func forEachVisibleItemNodeWithFrame(_ f: (ListViewItemNode, CGRect) -> Void) {
+        self.forEachVisibleItemNode { node in
+            if let node = node as? ListViewItemNode, let frame = self.itemNodeFrame(node) {
+                f(node, frame)
+            }
+        }
+    }
+
     func chatHistoryTransaction(
         deleteIndices: [ListViewDeleteItem],
         insertIndicesAndItems: [ChatHistoryListViewInsertItem],

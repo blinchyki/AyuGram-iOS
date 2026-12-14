@@ -721,16 +721,19 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
             let index = itemContext.targets.add(Weak(target))
             itemContext.updateAddedTarget(target: target)
 
-            let deinitIndex = target.deinitCallbacks.add { [weak self, weak itemContext] in
-                Queue.mainQueue().async {
-                    guard let strongSelf = self, let itemContext = itemContext, strongSelf.itemContexts[itemKey] === itemContext else {
-                        return
-                    }
-                    itemContext.targets.remove(index)
-                    if itemContext.targets.isEmpty {
-                        strongSelf.itemContexts.removeValue(forKey: itemKey)
-                    }
+            let removeTarget = { [weak self, weak itemContext] in
+                guard let strongSelf = self, let itemContext = itemContext, strongSelf.itemContexts[itemKey] === itemContext else {
+                    return
                 }
+                itemContext.targets.remove(index)
+                if itemContext.targets.isEmpty {
+                    strongSelf.itemContexts.removeValue(forKey: itemKey)
+                }
+                itemContext.updateIsPlaying()
+            }
+
+            let deinitIndex = target.deinitCallbacks.add {
+                Queue.mainQueue().async(removeTarget)
             }
 
             let updateStateIndex = target.updateStateCallbacks.add { [weak itemContext] in
@@ -740,18 +743,15 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
                 itemContext.updateIsPlaying()
             }
 
-            return ActionDisposable { [weak self, weak itemContext, weak target] in
-                guard let strongSelf = self, let itemContext = itemContext, strongSelf.itemContexts[itemKey] === itemContext else {
-                    return
-                }
+            let dispose = { [weak target] in
                 if let target = target {
                     target.deinitCallbacks.remove(deinitIndex)
                     target.updateStateCallbacks.remove(updateStateIndex)
                 }
-                itemContext.targets.remove(index)
-                if itemContext.targets.isEmpty {
-                    strongSelf.itemContexts.removeValue(forKey: itemKey)
-                }
+                removeTarget()
+            }
+            return ActionDisposable {
+                Queue.mainQueue().async(dispose)
             }.strict()
         }
 
@@ -1065,14 +1065,16 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
         }
 
         if !tasks.isEmpty {
-            let tasks0 = tasks.filter { $0.queueAffinity % 2 == 0 }
-            let tasks1 = tasks.filter { $0.queueAffinity % 2 == 1 }
-            let allTasks = [tasks0, tasks1]
+            var allTasks: [[LoadFrameGroupTask]] = [[], []]
+            for task in tasks {
+                allTasks[task.queueAffinity % 2].append(task)
+            }
+            let activeQueueCount = allTasks[0].isEmpty || allTasks[1].isEmpty ? 1 : 2
 
             let taskCompletions = Atomic<[Int: [() -> Void]]>(value: [:])
             let queues: [Queue] = [ItemAnimationContext.queue0, ItemAnimationContext.queue1]
 
-            for i in 0 ..< 2 {
+            for i in 0 ..< 2 where !allTasks[i].isEmpty {
                 let partTasks = allTasks[i]
                 let id = i
                 queues[i].async {
@@ -1086,7 +1088,7 @@ public final class DCTMultiAnimationRendererImpl: MultiAnimationRenderer {
                     let _ = taskCompletions.modify { current in
                         var current = current
                         current[id] = completions
-                        if current.count == 2 {
+                        if current.count == activeQueueCount {
                             complete = true
                         }
                         return current

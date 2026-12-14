@@ -346,6 +346,7 @@ final class ChatHistoryPreloadManager {
     
     deinit {
         self.canPreloadHistoryDisposable?.dispose()
+        self.automaticChatListDisposable.dispose()
     }
 
     /// The core path's gate (M7 decision 6): the holes go to the history machine whenever the app is connected, updating
@@ -413,10 +414,14 @@ final class ChatHistoryPreloadManager {
                 validEntityIds.insert(.peer(peerId: peerId, threadId: nil))
             }
             
+            var refreshMedia = false
             var removedEntityIds: [ChatHistoryPreloadEntity] = []
             for (entityId, view) in self.views {
                 if !validEntityIds.contains(entityId) {
                     removedEntityIds.append(entityId)
+                    if !view.media.isEmpty {
+                        refreshMedia = true
+                    }
                     if let hole = view.currentHole {
                         self.update(from: hole, to: nil)
                     }
@@ -440,11 +445,15 @@ final class ChatHistoryPreloadManager {
             
             for (index, hasUnread, isMuted, isPriority) in combinedIndices {
                 if let view = self.views[index.entity] {
-                    if view.index != index.index || view.hasUnread != hasUnread || view.isMuted != isMuted {
+                    if view.index != index.index || view.hasUnread != hasUnread || view.isMuted != isMuted || view.isPriority != isPriority {
                         let previousHole = view.currentHole
+                        if view.isPriority != isPriority && !view.media.isEmpty {
+                            refreshMedia = true
+                        }
                         view.index = index.index
                         view.hasUnread = hasUnread
                         view.isMuted = isMuted
+                        view.isPriority = isPriority
                         
                         let updatedHole = view.currentHole
                         if previousHole != updatedHole {
@@ -503,6 +512,9 @@ final class ChatHistoryPreloadManager {
                         }
                     }))
                 }
+            }
+            if refreshMedia {
+                self.updateMedia()
             }
         }
     }

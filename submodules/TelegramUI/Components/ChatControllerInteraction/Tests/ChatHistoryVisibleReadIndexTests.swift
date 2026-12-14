@@ -90,4 +90,22 @@ final class ChatHistoryVisibleReadIndexTests: XCTestCase {
         ]
         XCTAssertEqual(self.maxIndex(rows, isThread: true), self.index(27))
     }
+
+    func testRejectedAlbumDoesNotAdvanceAnEarlierRead() {
+        var accumulator = ChatHistoryVisibleReadIndexAccumulator(topInset: self.topInset, lastMessageId: nil, isThread: true)
+        let frame = CGRect(x: 0.0, y: self.topInset, width: 320.0, height: 60.0)
+        accumulator.add(frame: frame, message: self.index(5))
+        let album = [self.index(9), self.index(3, namespace: Namespaces.Message.Local)]
+        accumulator.add(frame: frame, messages: album.lazy.map { $0 })
+        XCTAssertEqual(accumulator.maxMessage, self.index(5))
+    }
+
+    func testTallAlbumCanMatchAfterItsNewestMessage() {
+        var accumulator = ChatHistoryVisibleReadIndexAccumulator(topInset: self.topInset, lastMessageId: self.index(4).id, isThread: false)
+        let frame = CGRect(x: 0.0, y: -120.0, width: 320.0, height: 300.0)
+        accumulator.add(frame: frame, messages: [self.index(12), self.index(3)])
+        XCTAssertNil(accumulator.maxMessage)
+        accumulator.add(frame: frame, messages: [self.index(9), self.index(4)])
+        XCTAssertEqual(accumulator.maxMessage, self.index(9))
+    }
 }

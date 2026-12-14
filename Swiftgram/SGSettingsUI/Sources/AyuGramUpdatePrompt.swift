@@ -39,7 +39,6 @@ func ayuGramOpenDeveloper(context: AccountContext) {
 /// Installer apps that take an IPA link, tried in order. Their schemes are listed in
 /// LSApplicationQueriesSchemes, so only installers present on the device are opened.
 private let ayuGramInstallers: [(scheme: String, link: (String) -> String)] = [
-    ("sidestore", { "sidestore://install?url=" + $0 }),
     ("altstore", { "altstore://install?url=" + $0 }),
     ("feather", { "feather://install/" + $0 }),
     ("esign", { "esign://install?url=" + $0 }),
@@ -76,9 +75,9 @@ private var ayuGramRunsInLiveProcess: Bool {
     return false
 }
 
-private func ayuGramOpenInstaller(_ candidates: ArraySlice<URL>, fallback: URL) {
+private func ayuGramOpenInstaller(_ candidates: ArraySlice<URL>, fallback: @escaping () -> Void) {
     guard let url = candidates.first else {
-        UIApplication.shared.open(fallback, options: [:], completionHandler: nil)
+        fallback()
         return
     }
     UIApplication.shared.open(url, options: [:]) { opened in
@@ -86,6 +85,21 @@ private func ayuGramOpenInstaller(_ candidates: ArraySlice<URL>, fallback: URL) 
             ayuGramOpenInstaller(candidates.dropFirst(), fallback: fallback)
         }
     }
+}
+
+private func ayuGramDownloadForSideStore(context: AccountContext, ipaURL: URL) {
+    guard let window = context.sharedContext.mainWindow else {
+        UIApplication.shared.open(ipaURL, options: [:], completionHandler: nil)
+        return
+    }
+    let data = context.sharedContext.currentPresentationData.with { $0 }
+    let locale = data.strings.baseLanguageCode
+    window.present(textAlertController(context: context, title: "SideStore", text: i18n("Ayu.SideStoreFileUpdate", locale), actions: [
+        TextAlertAction(type: .genericAction, title: data.strings.Common_Cancel, action: {}),
+        TextAlertAction(type: .defaultAction, title: i18n("Ayu.SideStoreDownloadIPA", locale), action: {
+            UIApplication.shared.open(ipaURL, options: [:], completionHandler: nil)
+        })
+    ]), on: .root)
 }
 
 /// Hands the IPA of this variant to the installer AyuGram came from, or else the first
@@ -116,27 +130,31 @@ func ayuGramInstallUpdate(context: AccountContext, info: AyuGramUpdateInfo) {
     let isInstalled: (String) -> Bool = { scheme in
         return URL(string: scheme + "://").map { UIApplication.shared.canOpenURL($0) } == true
     }
+    if isInstalled("sidestore") {
+        ayuGramOpenInstaller(ArraySlice(candidates)) {
+            ayuGramDownloadForSideStore(context: context, ipaURL: ipaURL)
+        }
+        return
+    }
     for installer in ayuGramInstallers where isInstalled(installer.scheme) {
         if let url = URL(string: installer.link(encoded)) {
             candidates.append(url)
         }
     }
-    // SideStore built into LiveContainer has no URL scheme of its own; LiveContainer launches
-    // it with the install link.
-    if isInstalled("livecontainer") {
-        let sideStoreLink = Data(("sidestore://install?url=" + encoded).utf8).base64EncodedString()
-        let query = sideStoreLink.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? sideStoreLink
-        if let url = URL(string: "livecontainer://livecontainer-launch?bundle-name=builtinSideStore&open-url=" + query) {
-            candidates.append(url)
-        }
-    }
+    let hasLiveContainer = isInstalled("livecontainer")
     // .../releases/download/build-N/AyuGram-x.ipa -> .../releases/tag/build-N
     var page = ipaURL.deletingLastPathComponent().absoluteString.replacingOccurrences(of: "/releases/download/", with: "/releases/tag/")
     if page.hasSuffix("/") {
         page.removeLast()
     }
     let release = URL(string: page) ?? ipaURL
-    ayuGramOpenInstaller(ArraySlice(candidates), fallback: release)
+    ayuGramOpenInstaller(ArraySlice(candidates)) {
+        if hasLiveContainer {
+            ayuGramDownloadForSideStore(context: context, ipaURL: ipaURL)
+        } else {
+            UIApplication.shared.open(release, options: [:], completionHandler: nil)
+        }
+    }
 }
 
 func ayuGramUpdateAlert(context: AccountContext, info: AyuGramUpdateInfo) -> ViewController {

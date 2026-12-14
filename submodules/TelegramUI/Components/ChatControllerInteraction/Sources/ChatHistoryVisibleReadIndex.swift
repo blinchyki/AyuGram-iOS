@@ -21,29 +21,52 @@ public struct ChatHistoryVisibleReadRow {
 // reply thread, a monoforum thread) the read goes up to a cloud message id, so a row holding a message of another
 // namespace is left out.
 public func chatHistoryMaxVisibleReadIndex(rows: [ChatHistoryVisibleReadRow], topInset: CGFloat, lastMessageId: EngineMessage.Id?, isThread: Bool) -> EngineMessage.Index? {
-    var maxMessage: EngineMessage.Index?
+    var accumulator = ChatHistoryVisibleReadIndexAccumulator(topInset: topInset, lastMessageId: lastMessageId, isThread: isThread)
     for row in rows {
-        if row.frame.maxY < topInset {
-            continue
+        accumulator.add(frame: row.frame, messages: row.messages)
+    }
+    return accumulator.maxMessage
+}
+
+public struct ChatHistoryVisibleReadIndexAccumulator {
+    private let topInset: CGFloat
+    private let lastMessageId: EngineMessage.Id?
+    private let isThread: Bool
+    public private(set) var maxMessage: EngineMessage.Index?
+
+    public init(topInset: CGFloat, lastMessageId: EngineMessage.Id?, isThread: Bool) {
+        self.topInset = topInset
+        self.lastMessageId = lastMessageId
+        self.isThread = isThread
+    }
+
+    public mutating func add(frame: CGRect, message: EngineMessage.Index) {
+        self.add(frame: frame, messages: CollectionOfOne(message))
+    }
+
+    public mutating func add<S: Sequence>(frame: CGRect, messages: S) where S.Element == EngineMessage.Index {
+        if frame.maxY < self.topInset {
+            return
         }
-        var matches = false
-        if row.frame.minY >= topInset - 100.0 {
-            matches = true
-        } else if let lastMessageId, row.messages.contains(where: { $0.id == lastMessageId }) {
-            matches = true
+        var matches = frame.minY >= self.topInset - 100.0
+        if !matches && self.lastMessageId == nil {
+            return
         }
-        if matches && isThread && row.messages.contains(where: { $0.id.namespace != Namespaces.Message.Cloud }) {
-            matches = false
-        }
-        if matches, let maxItemIndex = row.messages.max() {
-            if let maxMessageValue = maxMessage {
-                if maxMessageValue < maxItemIndex {
-                    maxMessage = maxItemIndex
-                }
-            } else {
-                maxMessage = maxItemIndex
+        var candidate = self.maxMessage
+        for message in messages {
+            if self.isThread && message.id.namespace != Namespaces.Message.Cloud {
+                return
             }
+            if !matches && message.id == self.lastMessageId {
+                matches = true
+            }
+            if let current = candidate, current >= message {
+                continue
+            }
+            candidate = message
+        }
+        if matches {
+            self.maxMessage = candidate
         }
     }
-    return maxMessage
 }

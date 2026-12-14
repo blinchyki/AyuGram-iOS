@@ -43,6 +43,8 @@
 "Ayu.UpdateQuestion" = "Update AyuGram?";
 "Ayu.UpdateQuestionInfo" = "Version %@ will be downloaded and installed.";
 "Ayu.LiveContainerUpdate" = "To update, launch AyuGram in Multitask mode (press and hold the app inside LiveContainer) and try again.";
+"Ayu.SideStoreFileUpdate" = "Save the IPA to Files. Then open SideStore → My Apps → + and choose the downloaded file. Do not choose Install from URL or delete your current AyuGram.";
+"Ayu.SideStoreDownloadIPA" = "Download IPA";
 "Ayu.NotificationsSection" = "Notifications";
 "Ayu.BarkSetUp" = "Set Up Bark Notifications";
 "Ayu.BarkConnected" = "Bark Notifications: On";

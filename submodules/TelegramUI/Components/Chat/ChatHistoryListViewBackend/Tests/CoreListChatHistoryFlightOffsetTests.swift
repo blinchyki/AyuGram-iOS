@@ -64,6 +64,36 @@ final class CoreListChatHistoryFlightOffsetTests: XCTestCase {
         )
     }
 
+    func testVisibleRowsCarryTheirListFramesInOrder() {
+        let backend = CoreListChatHistoryBackend()
+        backend.rotated = false
+        backend.frame = CGRect(origin: CGPoint(), size: self.viewport)
+        backend.view.layoutIfNeeded()
+        self.layOut(backend, insert: (0 ..< 30).map { _ in FlightMessageItem(height: 60.0) })
+
+        let list: ChatHistoryListViewBackend = backend
+        var expectedNodes: [ObjectIdentifier] = []
+        var expectedFrames: [CGRect] = []
+        list.forEachItemNode { node in
+            guard let node = node as? ListViewItemNode, let frame = list.itemNodeFrame(node) else {
+                return
+            }
+            if frame.maxY > self.insets.top && frame.minY < self.viewport.height - self.insets.bottom {
+                expectedNodes.append(ObjectIdentifier(node))
+                expectedFrames.append(frame)
+            }
+        }
+        var nodes: [ObjectIdentifier] = []
+        var frames: [CGRect] = []
+        list.forEachVisibleItemNodeWithFrame { node, frame in
+            nodes.append(ObjectIdentifier(node))
+            frames.append(frame)
+        }
+        XCTAssertFalse(expectedNodes.isEmpty)
+        XCTAssertEqual(nodes, expectedNodes)
+        XCTAssertEqual(frames, expectedFrames)
+    }
+
     func testALayoutPassDuringAFlightReportsWhereTheRowsAre() throws {
         let backend = CoreListChatHistoryBackend()
         backend.rotated = false
