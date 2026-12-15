@@ -84,6 +84,22 @@ public final class AyuGramProfileMediaView: UIView {
         }
     }
 
+    public override var alpha: CGFloat {
+        didSet {
+            if (self.alpha > 0.01) != (oldValue > 0.01) {
+                self.updatePlayback()
+            }
+        }
+    }
+
+    public override var isHidden: Bool {
+        didSet {
+            if self.isHidden != oldValue {
+                self.updatePlayback()
+            }
+        }
+    }
+
     public var brightness: CGFloat = 0.0 {
         didSet {
             if self.brightness != oldValue {

@@ -1705,9 +1705,20 @@ final class ProfileScreenComponent: Component {
                     }
                     return UIColor(gradient.color(atY: bandMinY + frame.midY), alpha: 0.55)
                 }, isDark: theme.overallDarkAppearance, strings: environment.strings, size: buttonsBand.size, transition: transition)
+                var ayuLeadingFrames: [CGRect] = []
+                for (index, frame) in layout.leadingCardFrames.enumerated() {
+                    let key: String
+                    if index < leadingCards.count {
+                        key = leadingCards[index].id == "ayuNowPlaying" ? "nowplaying" : leadingCards[index].id
+                    } else {
+                        key = "channel"
+                    }
+                    ayuLeadingFrames.append(ayuCards.place(frame, key: key))
+                }
+                let ayuCardFrame = layout.cardFrame.map { ayuCards.place($0, key: "info") }
                 // The header's colours over a standard page: down to a blurred edge behind the first card (the leading
                 // cards come first, then the info card; without either, where the section stack's first card goes).
-                let firstCardMinY = layout.leadingCardFrames.first?.minY ?? layout.cardFrame?.minY ?? layout.buttonFrames.first.map { $0.minY + ProfileHeaderMetrics.cardBelowButtonsTop } ?? layout.contentBottom
+                let firstCardMinY = ayuCards.firstCardMinY ?? layout.leadingCardFrames.first?.minY ?? layout.cardFrame?.minY ?? layout.buttonFrames.first.map { $0.minY + ProfileHeaderMetrics.cardBelowButtonsTop } ?? layout.contentBottom
                 let headerColorFade = ProfileHeaderColorFade(firstCardMinY: firstCardMinY)
                 if View.colorExtent == .header, case .colorful = snapshot.look, !snapshot.isMediaOnly {
                     self.headerColorEdgeMiddleY = headerColorFade.middleY
@@ -1726,16 +1737,6 @@ final class ProfileScreenComponent: Component {
                 self.updateHeaderColor(gradient: (View.colorExtent == .header && !ayuExtends && !ayuAmbient) ? ownGradient : nil, fade: headerColorFade, width: availableSize.width, transition: self.isSwitchingLook ? transition : .immediate)
                 self.ayuUpdateCover(peerId: ayuPeerId, coverMedia: ayuCoverMedia, backdropMedia: ayuBackdropMedia, extends: ayuExtends, ambient: ayuAmbient, style: ayuStyle, height: firstCardMinY, viewportSize: availableSize, isDark: theme.overallDarkAppearance, topInset: environment.statusBarHeight)
 
-                var ayuLeadingFrames: [CGRect] = []
-                for (index, frame) in layout.leadingCardFrames.enumerated() {
-                    let key: String
-                    if index < leadingCards.count {
-                        key = leadingCards[index].id == "ayuNowPlaying" ? "nowplaying" : leadingCards[index].id
-                    } else {
-                        key = "channel"
-                    }
-                    ayuLeadingFrames.append(ayuCards.place(frame, key: key))
-                }
                 for (index, card) in leadingCards.enumerated() where index < ayuLeadingFrames.count {
                     guard let view = self.leadingCardViews[card.id] else {
                         continue
@@ -1748,7 +1749,6 @@ final class ProfileScreenComponent: Component {
                     transition.setFrame(view: view, frame: frame)
                     view.update(size: frame.size, background: { cardBackground(frame.minY, $0) }, transition: transition)
                 }
-                let ayuCardFrame = layout.cardFrame.map { ayuCards.place($0, key: "info") }
                 var contentBottom = layout.contentBottom + ayuCards.offset
                 if let cardFrame = ayuCardFrame {
                     self.infoCardView.isHidden = false

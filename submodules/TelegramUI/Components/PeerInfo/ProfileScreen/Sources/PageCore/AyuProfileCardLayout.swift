@@ -7,8 +7,10 @@ struct AyuProfileCardLayout {
     private let items: [String: AyuGramProfileLayoutItem]
     private let designing: Bool
     private var occupied: [CGRect] = []
+    private var floatingFrames: [CGRect] = []
     private(set) var buttonShift: CGFloat = 0.0
     private(set) var offset: CGFloat = 0.0
+    private(set) var firstCardMinY: CGFloat?
 
     init(header: ProfileHeaderLayout, width: CGFloat, buttons: CGRect, isMyProfile: Bool, info: AyuProfileDesignInfo?) {
         self.width = width
@@ -105,17 +107,23 @@ struct AyuProfileCardLayout {
         guard self.isVisible(key) else {
             return base
         }
+        if floating {
+            self.floatingFrames.append(self.transformed(base, key: key, topAligned: true))
+            return base
+        }
         let visible = self.transformed(base, key: key, topAligned: true)
         let clearance = self.clearance(for: visible)
         self.occupied.append(visible.offsetBy(dx: 0.0, dy: clearance))
-        if !floating {
-            self.offset += clearance
+        self.offset += clearance
+        let placed = base.offsetBy(dx: 0.0, dy: clearance)
+        if self.firstCardMinY == nil && self.items[key]?.hidden != true {
+            self.firstCardMinY = placed.minY
         }
-        return base.offsetBy(dx: 0.0, dy: clearance)
+        return placed
     }
 
     var minimumBottom: CGFloat {
-        return self.occupied.reduce(0.0) { max($0, $1.maxY + ProfileHeaderMetrics.contentBottomSpacing) }
+        return (self.occupied + self.floatingFrames).reduce(0.0) { max($0, $1.maxY + ProfileHeaderMetrics.contentBottomSpacing) }
     }
 
     static func fittedLine(_ line: CGRect, anchorX: CGFloat, offset: CGPoint, scale: CGFloat, avatar: CGRect, band: CGRect) -> (x: CGFloat, scale: CGFloat)? {

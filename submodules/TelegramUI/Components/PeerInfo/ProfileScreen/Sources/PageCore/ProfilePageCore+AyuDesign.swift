@@ -8,6 +8,7 @@ import TelegramStringFormatting
 import AccountContext
 import SGSimpleSettings
 import SGStrings
+import CoreList
 
 struct AyuProfileStickerSource: Equatable {
     let url: URL?
@@ -160,12 +161,9 @@ final class AyuProfileDesignerContext: NSObject, UIGestureRecognizerDelegate {
             } else if let pinchKey = self.pinchStartKey {
                 self.panMode = .move
                 target = pinchKey
-            } else if designer.selected == nil, let hit = self.hit(point) {
-                self.panMode = .move
-                target = hit
-                designer.selected = hit
             } else {
                 self.panMode = .scroll
+                core.pageScroller.haltMotion()
                 self.panStartOffset = core.pageScroller.offset
             }
             self.panStartKey = target
@@ -209,6 +207,12 @@ final class AyuProfileDesignerContext: NSObject, UIGestureRecognizerDelegate {
             self.panMode = .move
             if mode != .scroll {
                 core.pageMotion.inputsChanged()
+            } else if recognizer.state == .ended {
+                let velocity = -recognizer.velocity(in: view).y
+                let offset = core.pageScroller.offset
+                if abs(velocity) > 50.0 && !(velocity < 0.0 && offset <= 0.0) && !(velocity > 0.0 && offset >= core.pageScroller.maxOffset) {
+                    core.pageScroller.play(.deceleration(velocity: velocity))
+                }
             }
         default:
             break

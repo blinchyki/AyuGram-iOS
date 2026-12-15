@@ -66,6 +66,9 @@ for width: CGFloat in [320, 375, 390, 393, 402, 430, 500, 768] {
                             for (i, frame) in h.leadingCardFrames.enumerated() {
                                 let key = i == 0 && playing ? "nowplaying" : "channel"
                                 let visible = drawn(cards.place(frame, key: key), key, width: width, items: manual)
+                                if key == "nowplaying" {
+                                    continue
+                                }
                                 precondition(!painted.contains { $0.intersects(visible) })
                                 painted.append(visible)
                             }
@@ -96,7 +99,7 @@ precondition(scaled.place(preview.leadingCardFrames[1], key: "channel").minY == 
 var sideways = flow(preview, width: 393, design: design(["nowplaying": item(0.001)]), owner: false)
 let now = sideways.place(preview.leadingCardFrames[0], key: "nowplaying")
 let channel = sideways.place(preview.leadingCardFrames[1], key: "channel")
-precondition(channel.minY >= now.maxY)
+precondition(now == preview.leadingCardFrames[0] && channel.minY == preview.leadingCardFrames[0].minY)
 var floating = flow(preview, width: 393, design: design(["nowplaying": item(0, 1.0, scale: 0.5)]), owner: false)
 let floated = floating.place(preview.leadingCardFrames[0], key: "nowplaying")
 precondition(floating.minimumBottom == floated.minY + 393 + 44 + ProfileHeaderMetrics.contentBottomSpacing)
