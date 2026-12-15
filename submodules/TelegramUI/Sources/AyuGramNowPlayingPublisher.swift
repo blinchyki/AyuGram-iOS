@@ -50,9 +50,6 @@ final class AyuGramNowPlayingPublisher {
         self.cancelPending()
         self.attachment &+= 1
         let attachment = self.attachment
-        if let previous = self.accountId, previous != accountId, self.sent != nil {
-            self.enqueue(accountId: previous, value: nil)
-        }
         self.accountId = accountId
         self.sent = nil
         self.current = nil

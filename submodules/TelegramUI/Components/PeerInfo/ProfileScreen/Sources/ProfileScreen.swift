@@ -754,6 +754,7 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
         }
         self.ayuExtrasPeerId = peer.id
         self.ayuExtrasDisposable?.dispose()
+        AyuGramProfileRelay.shared.request(rawIds: [ayuGramRawPeerId(peer.id)], force: true)
         self.ayuExtrasDelivered = false
         self.ayuExtrasDisposable = (combineLatest(queue: Queue.mainQueue(), ayuGramProfileEntrySignal(peerId: peer.id, includeMediaChanges: true), ayuGramFakeNftItems(engine: self.context.engine, peerId: peer.id))
         |> deliverOnMainQueue).startStrict(next: { [weak self] entry, fakeItems in
