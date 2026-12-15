@@ -4,6 +4,7 @@ import AVKit
 import AVFoundation
 import CoreMedia
 import CoreVideo
+import ImageIO
 import Display
 import SwiftSignalKit
 import Postbox
@@ -15,6 +16,17 @@ import TelegramStringFormatting
 import LocalizedPeerData
 import SGStrings
 
+private struct AyuGramChatPiPPhoto: Equatable {
+    let key: String
+    let size: CGSize
+    let isVideo: Bool
+    let reference: MediaResourceReference
+
+    static func ==(lhs: AyuGramChatPiPPhoto, rhs: AyuGramChatPiPPhoto) -> Bool {
+        return lhs.key == rhs.key && lhs.size == rhs.size && lhs.isVideo == rhs.isVideo
+    }
+}
+
 private struct AyuGramChatPiPItem: Equatable {
     let id: EngineMessage.Id
     let incoming: Bool
@@ -22,6 +34,29 @@ private struct AyuGramChatPiPItem: Equatable {
     let text: String
     let time: String
     let service: Bool
+    let photo: AyuGramChatPiPPhoto?
+}
+
+private func ayuGramChatPiPPhoto(_ message: Message) -> AyuGramChatPiPPhoto? {
+    for media in message.media {
+        if let image = media as? TelegramMediaImage, let representation = imageRepresentationLargerThan(image.representations, size: PixelDimensions(width: 320, height: 320)) ?? largestImageRepresentation(image.representations) {
+            let size = representation.dimensions.cgSize
+            guard size.width > 0.0, size.height > 0.0 else {
+                return nil
+            }
+            let reference = ImageMediaReference.message(message: MessageReference(message), media: image).resourceReference(representation.resource)
+            return AyuGramChatPiPPhoto(key: representation.resource.id.stringRepresentation, size: size, isVideo: false, reference: reference)
+        }
+        if let file = media as? TelegramMediaFile, file.isVideo || (file.mimeType.hasPrefix("image/") && !file.isSticker), let representation = largestImageRepresentation(file.previewRepresentations) {
+            let size = file.dimensions?.cgSize ?? representation.dimensions.cgSize
+            guard size.width > 0.0, size.height > 0.0 else {
+                return nil
+            }
+            let reference = FileMediaReference.message(message: MessageReference(message), media: file).resourceReference(representation.resource)
+            return AyuGramChatPiPPhoto(key: representation.resource.id.stringRepresentation, size: size, isVideo: file.isVideo, reference: reference)
+        }
+    }
+    return nil
 }
 
 private final class AyuGramChatPiPPlaybackProxy: NSObject, AVPictureInPictureSampleBufferPlaybackDelegate {
@@ -71,6 +106,8 @@ final class AyuGramChatPiP: NSObject, AVPictureInPictureControllerDelegate {
     private var disposable: Disposable?
     private var keepAlive: Foundation.Timer?
     private var items: [AyuGramChatPiPItem] = []
+    private var photoImages: [String: UIImage] = [:]
+    private var photoLoads: [String: Disposable] = [:]
     private var unseen = 0
     private var offset = 0
     private(set) var following = true
@@ -106,6 +143,9 @@ final class AyuGramChatPiP: NSObject, AVPictureInPictureControllerDelegate {
         self.disposable?.dispose()
         self.keepAlive?.invalidate()
         self.possibleObservation?.invalidate()
+        for disposable in self.photoLoads.values {
+            disposable.dispose()
+        }
     }
 
     func start(failed: @escaping (String) -> Void) {
@@ -177,10 +217,11 @@ final class AyuGramChatPiP: NSObject, AVPictureInPictureControllerDelegate {
         |> map { view, _, _ -> [AyuGramChatPiPItem] in
             return view.entries.map { entry -> AyuGramChatPiPItem in
                 let message = EngineMessage(entry.message)
-                let description = descriptionStringForMessage(contentSettings: contentSettings, message: message, strings: strings, nameDisplayOrder: nameDisplayOrder, dateTimeFormat: dateTimeFormat, accountPeerId: accountPeerId).0.string
                 let service = entry.message.media.contains(where: { $0 is TelegramMediaAction })
+                let photo = service ? nil : ayuGramChatPiPPhoto(entry.message)
+                let description = photo != nil ? message.text.trimmingCharacters(in: .whitespacesAndNewlines) : descriptionStringForMessage(contentSettings: contentSettings, message: message, strings: strings, nameDisplayOrder: nameDisplayOrder, dateTimeFormat: dateTimeFormat, accountPeerId: accountPeerId).0.string
                 let author = message.author?.compactDisplayTitle ?? ""
-                return AyuGramChatPiPItem(id: message.id, incoming: message.flags.contains(.Incoming), author: author, text: description, time: formatter.string(from: Date(timeIntervalSince1970: TimeInterval(message.timestamp))), service: service)
+                return AyuGramChatPiPItem(id: message.id, incoming: message.flags.contains(.Incoming), author: author, text: description, time: formatter.string(from: Date(timeIntervalSince1970: TimeInterval(message.timestamp))), service: service, photo: photo)
             }
         }
         |> distinctUntilChanged
@@ -209,7 +250,85 @@ final class AyuGramChatPiP: NSObject, AVPictureInPictureControllerDelegate {
             self.unseen += added
         }
         self.offset = max(0, min(self.offset, max(0, items.count - 1)))
+        self.loadPhotos()
         self.render()
+    }
+
+    private func loadPhotos() {
+        let keys = Set(self.items.compactMap { $0.photo?.key })
+        for (key, disposable) in self.photoLoads where !keys.contains(key) {
+            disposable.dispose()
+            self.photoLoads[key] = nil
+        }
+        self.photoImages = self.photoImages.filter { keys.contains($0.key) }
+        let mediaBox = self.context.account.postbox.mediaBox
+        let end = max(0, self.items.count - self.offset)
+        for item in self.items[max(0, end - 30) ..< end] {
+            guard let photo = item.photo, self.photoImages[photo.key] == nil, self.photoLoads[photo.key] == nil else {
+                continue
+            }
+            let key = photo.key
+            let disposables = DisposableSet()
+            disposables.add(fetchedMediaResource(mediaBox: mediaBox, userLocation: .peer(self.peerId), userContentType: photo.isVideo ? .video : .image, reference: photo.reference).start())
+            disposables.add((mediaBox.resourceData(photo.reference.resource)
+            |> filter { $0.complete }
+            |> take(1)
+            |> deliverOn(Queue.concurrentDefaultQueue())
+            |> map { data -> UIImage? in
+                guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: data.path) as CFURL, nil) else {
+                    return nil
+                }
+                let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 640]
+                guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+                    return nil
+                }
+                return UIImage(cgImage: image)
+            }
+            |> deliverOnMainQueue).start(next: { [weak self] image in
+                guard let self, let image, self.photoLoads[key] != nil else {
+                    return
+                }
+                self.photoImages[key] = image
+                self.render()
+            }))
+            self.photoLoads[key] = disposables
+        }
+    }
+
+    private func photoDisplaySize(_ size: CGSize, maxWidth: CGFloat) -> CGSize {
+        let maxHeight: CGFloat = 220.0
+        var width = maxWidth
+        var height = floor(width * size.height / size.width)
+        if height > maxHeight {
+            height = maxHeight
+            width = min(maxWidth, max(120.0, floor(height * size.width / size.height)))
+        }
+        return CGSize(width: width, height: max(60.0, height))
+    }
+
+    private func drawPhoto(_ photo: AyuGramChatPiPPhoto, in rect: CGRect, color: UIColor) {
+        guard let context = UIGraphicsGetCurrentContext() else {
+            return
+        }
+        let radius = max(4.0, min(self.bubbleCorners.mainRadius, 16.0) - 3.0)
+        context.saveGState()
+        UIBezierPath(roundedRect: rect, cornerRadius: radius).addClip()
+        if let image = self.photoImages[photo.key], image.size.width > 0.0, image.size.height > 0.0 {
+            let ratio = max(rect.width / image.size.width, rect.height / image.size.height)
+            let drawSize = CGSize(width: image.size.width * ratio, height: image.size.height * ratio)
+            image.draw(in: CGRect(x: rect.midX - drawSize.width / 2.0, y: rect.midY - drawSize.height / 2.0, width: drawSize.width, height: drawSize.height))
+        } else {
+            color.withAlphaComponent(0.15).setFill()
+            UIRectFill(rect)
+            self.drawGlyph("photo", in: rect, color: color.withAlphaComponent(0.6))
+        }
+        context.restoreGState()
+        if photo.isVideo {
+            let circle = CGRect(x: rect.midX - 20.0, y: rect.midY - 20.0, width: 40.0, height: 40.0)
+            UIColor(white: 0.0, alpha: 0.45).setFill()
+            UIBezierPath(ovalIn: circle).fill()
+            self.drawGlyph("play.fill", in: circle, color: .white)
+        }
     }
 
     func setFollowing(_ following: Bool) {
@@ -229,6 +348,7 @@ final class AyuGramChatPiP: NSObject, AVPictureInPictureControllerDelegate {
         if next == 0 {
             self.unseen = 0
         }
+        self.loadPhotos()
         self.render()
         self.controller?.invalidatePlaybackState()
     }
@@ -246,6 +366,11 @@ final class AyuGramChatPiP: NSObject, AVPictureInPictureControllerDelegate {
         self.disposable = nil
         self.keepAlive?.invalidate()
         self.keepAlive = nil
+        for disposable in self.photoLoads.values {
+            disposable.dispose()
+        }
+        self.photoLoads.removeAll()
+        self.photoImages.removeAll()
         self.possibleObservation?.invalidate()
         self.possibleObservation = nil
         self.displayLayer.flushAndRemoveImage()
@@ -447,21 +572,32 @@ final class AyuGramChatPiP: NSObject, AVPictureInPictureControllerDelegate {
             let previousSame = index >= 0 && !self.items[index].service && self.items[index].incoming == item.incoming && self.items[index].author == item.author
             let showName = self.isGroup && item.incoming && !item.author.isEmpty && !previousSame
             let contentWidth = maxBubble - 22.0
+            let photoSize = item.photo.map { self.photoDisplaySize($0.size, maxWidth: maxBubble - 6.0) }
+            let hasText = item.photo == nil || !item.text.isEmpty
             let body = NSAttributedString(string: item.text.isEmpty ? " " : item.text, attributes: [.font: textFont, .foregroundColor: textColor])
-            let bodyBounds = body.boundingRect(with: CGSize(width: contentWidth, height: 19.0 * 10.0), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
+            let bodyBounds = hasText ? body.boundingRect(with: CGSize(width: contentWidth, height: 19.0 * (item.photo == nil ? 10.0 : 4.0)), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil) : .zero
             let name = NSAttributedString(string: item.author, attributes: [.font: nameFont, .foregroundColor: parted.accentTextColor])
             let nameBounds = showName ? name.boundingRect(with: CGSize(width: contentWidth, height: 17.0), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil) : .zero
             let time = NSAttributedString(string: item.time, attributes: [.font: timeFont, .foregroundColor: secondary])
             let timeSize = time.size()
             var bubbleWidth = max(ceil(bodyBounds.width), showName ? ceil(nameBounds.width) : 0.0)
             let lastLineFits = bubbleWidth + timeSize.width + 8.0 <= contentWidth
-            var bubbleHeight = ceil(bodyBounds.height) + 12.0 + (showName ? ceil(nameBounds.height) + 2.0 : 0.0)
-            if lastLineFits {
-                bubbleWidth += timeSize.width + 8.0
-            } else {
-                bubbleHeight += timeSize.height
+            let nameBlock = showName ? ceil(nameBounds.height) + 2.0 : 0.0
+            var textBlock = ceil(bodyBounds.height)
+            if hasText {
+                if lastLineFits {
+                    bubbleWidth += timeSize.width + 8.0
+                } else {
+                    textBlock += timeSize.height
+                }
             }
-            bubbleWidth = min(maxBubble, max(bubbleWidth + 22.0, 52.0))
+            var bubbleHeight = textBlock + 12.0 + nameBlock
+            bubbleWidth = max(bubbleWidth + 22.0, 52.0)
+            if let photoSize {
+                bubbleWidth = max(bubbleWidth, photoSize.width + 6.0)
+                bubbleHeight = (showName ? 6.0 + nameBlock : 3.0) + photoSize.height + (hasText ? textBlock + 11.0 : 3.0)
+            }
+            bubbleWidth = min(maxBubble, bubbleWidth)
             let x = item.incoming ? side : size.width - side - bubbleWidth
             let frame = CGRect(x: x, y: y - bubbleHeight, width: bubbleWidth, height: bubbleHeight)
             let path = self.bubblePath(frame, incoming: item.incoming, tail: tail)
@@ -482,8 +618,22 @@ final class AyuGramChatPiP: NSObject, AVPictureInPictureControllerDelegate {
                 name.draw(with: CGRect(x: frame.minX + 11.0, y: textY, width: contentWidth, height: ceil(nameBounds.height)), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
                 textY += ceil(nameBounds.height) + 2.0
             }
-            body.draw(with: CGRect(x: frame.minX + 11.0, y: textY, width: contentWidth, height: ceil(bodyBounds.height)), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
-            time.draw(at: CGPoint(x: frame.maxX - 9.0 - timeSize.width, y: frame.maxY - 4.0 - timeSize.height))
+            if let photo = item.photo, let photoSize {
+                let photoFrame = CGRect(x: frame.minX + 3.0, y: showName ? textY : frame.minY + 3.0, width: frame.width - 6.0, height: photoSize.height)
+                self.drawPhoto(photo, in: photoFrame, color: secondary)
+                textY = photoFrame.maxY + 5.0
+                if !hasText {
+                    let overlay = NSAttributedString(string: item.time, attributes: [.font: timeFont, .foregroundColor: UIColor.white])
+                    let pill = CGRect(x: photoFrame.maxX - timeSize.width - 16.0, y: photoFrame.maxY - timeSize.height - 10.0, width: timeSize.width + 10.0, height: timeSize.height + 4.0)
+                    UIColor(white: 0.0, alpha: 0.45).setFill()
+                    UIBezierPath(roundedRect: pill, cornerRadius: pill.height / 2.0).fill()
+                    overlay.draw(at: CGPoint(x: pill.minX + 5.0, y: pill.minY + 2.0))
+                }
+            }
+            if hasText {
+                body.draw(with: CGRect(x: frame.minX + 11.0, y: textY, width: contentWidth, height: ceil(bodyBounds.height)), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
+                time.draw(at: CGPoint(x: frame.maxX - 9.0 - timeSize.width, y: frame.maxY - 4.0 - timeSize.height))
+            }
             y = frame.minY - (previousSame ? 2.0 : 6.0)
             nextIncoming = item.incoming
             nextAuthor = item.author
