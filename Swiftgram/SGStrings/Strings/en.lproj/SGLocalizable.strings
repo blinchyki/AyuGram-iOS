@@ -1804,3 +1804,156 @@
 "Ayu.ChatList.ApplyGradient" = "Apply";
 "Ayu.Bio.ShowTelegram" = "AyuGram bio. Show Telegram bio?";
 "Ayu.Bio.ShowAyuGram" = "Telegram bio. Show AyuGram bio?";
+
+// AyuGram Pro Features
+"Ayu.Pro.Title" = "AyuGram Pro";
+"Ayu.Pro.Subtitle" = "Jailbreak-style features";
+"Ayu.Pro.Footer" = "Advanced features for power users. Experimental and may be unstable.";
+
+"Ayu.Pro.DoubleBottom" = "Double Bottom";
+"Ayu.Pro.DoubleBottom.Enable" = "Enable Double Bottom";
+"Ayu.Pro.DoubleBottom.Info" = "Create a hidden second layer in the app with a different password or biometry. Store hidden chats, folders, and accounts.";
+"Ayu.Pro.DoubleBottom.Settings" = "Configure";
+"Ayu.Pro.DoubleBottom.Footer" = "Access via a fake passcode or a secret gesture. The hidden layer is completely separate.";
+
+"Ayu.Pro.SpyMode" = "Spy Mode";
+"Ayu.Pro.SpyMode.Enable" = "Enable Spy Mode";
+"Ayu.Pro.SpyMode.Info" = "Read messages without sending read receipts, hide online status, typing indicator, recording indicator, and prevent screenshot detection.";
+"Ayu.Pro.SpyMode.Settings" = "Configure";
+"Ayu.Pro.SpyMode.Footer" = "Perfect for reading messages without the sender knowing. Works with all chat types.";
+
+"Ayu.Pro.Translate" = "Auto-Translate";
+"Ayu.Pro.Translate.Enable" = "Enable Auto-Translate";
+"Ayu.Pro.Translate.Info" = "Automatically translate incoming messages to your language. Supports Apple, Google, and DeepL translation APIs.";
+"Ayu.Pro.Translate.Settings" = "Configure";
+"Ayu.Pro.Translate.Footer" = "Original text is preserved and can be shown with a tap.";
+
+"Ayu.Pro.VoiceChanger" = "Voice Changer";
+"Ayu.Pro.VoiceChanger.Enable" = "Enable Voice Changer";
+"Ayu.Pro.VoiceChanger.Info" = "Modify your voice in voice messages and calls with presets like Robot, Deep, Helium, Alien, or create custom presets.";
+"Ayu.Pro.VoiceChanger.Settings" = "Configure";
+"Ayu.Pro.VoiceChanger.Footer" = "Real-time voice processing using AudioUnit. Works on voice messages and optionally on calls.";
+
+"Ayu.Pro.GravityUI" = "Gravity UI";
+"Ayu.Pro.GravityUI.Enable" = "Enable Gravity UI";
+"Ayu.Pro.GravityUI.Info" = "Physics-based UI animations with gravity, springs, and parallax effects. Makes the interface feel alive.";
+"Ayu.Pro.GravityUI.Settings" = "Configure";
+"Ayu.Pro.GravityUI.Footer" = "Adjust strength, damping, and mass. Respects Reduce Motion accessibility setting.";
+
+"Ayu.Pro.DuckMode" = "Duck Mode";
+"Ayu.Pro.DuckMode.Enable" = "Enable Duck Mode";
+"Ayu.Pro.DuckMode.Info" = "Instantly hide real chats and show fake content when triggered (shake, triple-tap, volume down). Perfect for privacy in public.";
+"Ayu.Pro.DuckMode.Settings" = "Configure";
+"Ayu.Pro.DuckMode.Footer" = "Customize fake chats, blur intensity, and auto-lock delay. Access via widget or shortcut.";
+
+"Ayu.Pro.AntiDelete" = "Anti-Delete / Anti-Edit";
+"Ayu.Pro.AntiDelete.Enable" = "Enable Anti-Delete";
+"Ayu.Pro.AntiDelete.Info" = "See deleted and edited messages. Save media from deleted messages. Get notifications when messages are deleted.";
+"Ayu.Pro.AntiDelete.Settings" = "Configure";
+"Ayu.Pro.AntiDelete.Footer" = "Works in all chats including groups and channels. Original media is saved locally.";
+
+"Ayu.Pro.ChatLock" = "Chat Lock";
+"Ayu.Pro.ChatLock.Enable" = "Enable Chat Lock";
+"Ayu.Pro.ChatLock.Info" = "Lock individual chats with Face ID/Touch ID or passcode. Hidden from recents and search when locked.";
+"Ayu.Pro.ChatLock.Settings" = "Manage Locked Chats";
+"Ayu.Pro.ChatLock.Footer" = "Locked chats appear in a hidden section. Notifications are hidden until unlocked.";
+
+"Ayu.Pro.Scheduler" = "Message Scheduler";
+"Ayu.Pro.Scheduler.Enable" = "Enable Scheduler";
+"Ayu.Pro.Scheduler.Info" = "Schedule messages to send later. Set recurring messages, timezone, and default delay.";
+"Ayu.Pro.Scheduler.Settings" = "Configure";
+"Ayu.Pro.Scheduler.Footer" = "Messages are sent even if the app is closed. Works with all chat types.";
+
+"Ayu.Pro.Themes" = "Custom Themes";
+"Ayu.Pro.Themes.Enable" = "Enable Custom Themes";
+"Ayu.Pro.Themes.Info" = "Create and apply custom themes with full color control. Import/export themes. Auto-switch by time or system theme.";
+"Ayu.Pro.Themes.Designer" = "Theme Designer";
+"Ayu.Pro.Themes.Footer" = "Full theme editor with live preview. Share themes via deep links.";
+
+"Ayu.Pro.Folders" = "Advanced Folders";
+"Ayu.Pro.Folders.Enable" = "Enable Advanced Folders";
+"Ayu.Pro.Folders.Info" = "Smart folders with nested structure, custom rules, colors, and icons. Auto-sort by conditions like unread, media type, sender, etc.";
+"Ayu.Pro.Folders.Designer" = "Folder Designer";
+"Ayu.Pro.Folders.Footer" = "Create complex folder hierarchies with automation rules.";
+
+"Ayu.Pro.Scripts" = "User Scripts";
+"Ayu.Pro.Scripts.Enable" = "Enable User Scripts";
+"Ayu.Pro.Scripts.Info" = "Run JavaScript userscripts (Tampermonkey-style) in Telegram WebView contexts. Customize UI, automate tasks, add features.";
+"Ayu.Pro.Scripts.Manager" = "Script Manager";
+"Ayu.Pro.Scripts.Footer" = "Sandboxed execution with GM_* API support. Import from userscript repositories.";
+
+"Ayu.Pro.AyuSync" = "AyuSync";
+"Ayu.Pro.AyuSync.Enable" = "Enable AyuSync";
+"Ayu.Pro.AyuSync.Info" = "End-to-end encrypted sync of settings, themes, scripts, folders, hidden chats, drafts, bio, and more across devices via iCloud, Firebase, WebDAV, or custom endpoint.";
+"Ayu.Pro.AyuSync.Settings" = "Configure Sync";
+"Ayu.Pro.AyuSync.Footer" = "All data encrypted locally before upload. Conflict resolution: server wins, local wins, or merge.";
+
+"Ayu.Pro.Passport" = "Telegram Passport";
+"Ayu.Pro.Passport.Enable" = "Enable Passport";
+"Ayu.Pro.Passport.Info" = "Store and manage Telegram Passport documents (ID, passport, address, etc.) with end-to-end encryption. Auto-fill for KYC bots.";
+"Ayu.Pro.Passport.Manager" = "Manage Documents";
+"Ayu.Pro.Passport.Footer" = "Documents encrypted with your password. Trusted bots can request data securely.";
+
+"Ayu.Pro.Privacy" = "Advanced Privacy";
+"Ayu.Pro.Privacy.Enable" = "Enable Advanced Privacy";
+"Ayu.Pro.Privacy.Info" = "Anti-fingerprinting, fake battery/location/device model, tracker blocking, secure keyboard, cache clearing on exit.";
+"Ayu.Pro.Privacy.Settings" = "Configure";
+"Ayu.Pro.Privacy.Footer" = "Protects your identity and device info from tracking.";
+
+"Ayu.Pro.Media" = "Media Tools";
+"Ayu.Pro.Media.Enable" = "Enable Media Tools";
+"Ayu.Pro.Media.Info" = "Auto-save media, compress images, convert HEIC, remove metadata, add watermarks, batch download with quality selection.";
+"Ayu.Pro.Media.Settings" = "Configure";
+"Ayu.Pro.Media.Footer" = "Process media before sending or saving. Preserve originals in hidden storage.";
+
+"Ayu.Pro.Notifications" = "Notification Center";
+"Ayu.Pro.Notifications.Enable" = "Enable Notification Center";
+"Ayu.Pro.Notifications.Info" = "Group notifications by chat, custom sounds per chat, filters, quick reply, mark as read from notification, badge count.";
+"Ayu.Pro.Notifications.Settings" = "Configure";
+"Ayu.Pro.Notifications.Footer" = "Full control over how notifications look and behave.";
+
+"Ayu.Pro.ChatEnhancements" = "Chat Enhancements";
+"Ayu.Pro.ChatEnhancements.Enable" = "Enable Chat Enhancements";
+"Ayu.Pro.ChatEnhancements.Info" = "Pin to top, swipe actions, long-press menu, bubble styles, message translation, link preview, rich formatting, code blocks, math rendering, threading.";
+"Ayu.Pro.ChatEnhancements.Settings" = "Configure";
+"Ayu.Pro.ChatEnhancements.Footer" = "Transform your chat experience with power-user features.";
+
+"Ayu.Pro.Performance" = "Performance";
+"Ayu.Pro.Performance.Enable" = "Performance Mode";
+"Ayu.Pro.Performance.Info" = "Choose between Balanced, Performance, or Battery modes. Limit FPS, reduce animations, low data mode, cache size, preload media, background refresh.";
+"Ayu.Pro.Performance.Settings" = "Configure";
+"Ayu.Pro.Performance.Footer" = "Optimize for your device and usage pattern.";
+
+"Ayu.Pro.Developer" = "Developer Mode";
+"Ayu.Pro.Developer.Enable" = "Enable Developer Mode";
+"Ayu.Pro.Developer.Info" = "Debug menu, network inspector, UI inspector, performance monitor, crash reporter, feature flags. For advanced users and developers.";
+"Ayu.Pro.Developer.Settings" = "Configure";
+"Ayu.Pro.Developer.Footer" = "Warning: May affect stability. Use at your own risk.";
+
+"Ayu.Pro.Main" = "Main Features";
+"Ayu.Pro.Privacy" = "Privacy & Security";
+"Ayu.Pro.Tools" = "Tools & Customization";
+"Ayu.Pro.Sync" = "Sync & Backup";
+"Ayu.Pro.Advanced" = "Advanced";
+"Ayu.Pro.Developer" = "Developer";
+
+"Ayu.Pro.DoubleBottom.ComingSoon" = "Double Bottom settings coming soon. The framework is ready.";
+"Ayu.Pro.SpyMode.ComingSoon" = "Spy Mode settings coming soon. The framework is ready.";
+"Ayu.Pro.Translate.ComingSoon" = "Auto-Translate settings coming soon. The framework is ready.";
+"Ayu.Pro.VoiceChanger.ComingSoon" = "Voice Changer settings coming soon. The framework is ready.";
+"Ayu.Pro.GravityUI.ComingSoon" = "Gravity UI settings coming soon. The framework is ready.";
+"Ayu.Pro.DuckMode.ComingSoon" = "Duck Mode settings coming soon. The framework is ready.";
+"Ayu.Pro.AntiDelete.ComingSoon" = "Anti-Delete settings coming soon. The framework is ready.";
+"Ayu.Pro.ChatLock.ComingSoon" = "Chat Lock settings coming soon. The framework is ready.";
+"Ayu.Pro.Scheduler.ComingSoon" = "Scheduler settings coming soon. The framework is ready.";
+"Ayu.Pro.Themes.ComingSoon" = "Theme Designer coming soon. The framework is ready.";
+"Ayu.Pro.Folders.ComingSoon" = "Folder Designer coming soon. The framework is ready.";
+"Ayu.Pro.Scripts.ComingSoon" = "Script Manager coming soon. The framework is ready.";
+"Ayu.Pro.AyuSync.ComingSoon" = "AyuSync settings coming soon. The framework is ready.";
+"Ayu.Pro.Passport.ComingSoon" = "Passport Manager coming soon. The framework is ready.";
+"Ayu.Pro.Privacy.ComingSoon" = "Advanced Privacy settings coming soon. The framework is ready.";
+"Ayu.Pro.Media.ComingSoon" = "Media Tools settings coming soon. The framework is ready.";
+"Ayu.Pro.Notifications.ComingSoon" = "Notification Center settings coming soon. The framework is ready.";
+"Ayu.Pro.ChatEnhancements.ComingSoon" = "Chat Enhancements settings coming soon. The framework is ready.";
+"Ayu.Pro.Performance.ComingSoon" = "Performance settings coming soon. The framework is ready.";
+"Ayu.Pro.Developer.ComingSoon" = "Developer settings coming soon. The framework is ready.";

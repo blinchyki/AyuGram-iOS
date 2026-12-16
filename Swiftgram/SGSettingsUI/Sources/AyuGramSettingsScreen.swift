@@ -80,15 +80,12 @@ private enum AyuScreenToggle: Equatable {
 }
 
 private enum AyuScreenLink: Equatable {
-<<<<<<< Updated upstream
     case history, appearance, effects, update, checkUpdates, channel, developer, importChat, silentSending, sessionLog, buildInfo, reportScam, searchEngine, assistant, aiProvider, aiKey, aiModel, donate, aiLanguage, aiPersona, aiStyle, aiChatPrefix, aiTypingSpeed, larpStars, larpTon, plugins, supporter, video, profileExtras, deepLinks, hiddenChats, exportSettings, importSettings, ghostExceptions, sendingSettings, swiftgram, swiftgramPro, panels, readAllMessages, chatListLook
-=======
-    case history, appearance, update, checkUpdates, channel, importChat, silentSending, sessionLog, buildInfo, reportScam, searchEngine, assistant, aiProvider, aiKey, aiModel, donate, aiLanguage, aiPersona, aiStyle, larpStars, larpTon, plugins, supporter, video, profileExtras, deepLinks, hiddenChats
->>>>>>> Stashed changes
     case page(AyuScreenPage)
     case profileDesigner
     case spotify
     case sensitiveContent
+    case proFeatures
 }
 
 private enum AyuScreenTint: Equatable {
@@ -430,6 +427,12 @@ private func ayuScreenAllEntries(data: PresentationData, privacy: AyuGramPrivacy
     entries.append(.header(id: 800, section: .donate, text: s("Ayu.DonateSection")))
     entries.append(.link(id: 810, section: .donate, link: .donate, symbol: "heart.fill", tint: .pink, title: s("Ayu.Donate"), label: ""))
     entries.append(.footer(id: 820, section: .donate, text: s("Ayu.DonateFooter")))
+
+    // Pro Features Section
+    entries.append(.header(id: 900, section: .other, text: s("Ayu.Pro.Title")))
+    entries.append(.link(id: 910, section: .other, link: .proFeatures, symbol: "star.circle.fill", tint: .orange, title: s("Ayu.Pro.Title"), label: s("Ayu.Pro.Subtitle")))
+    entries.append(.footer(id: 920, section: .other, text: s("Ayu.Pro.Footer")))
+
     return entries
 }
 
@@ -916,6 +919,8 @@ private func ayuScreenOpenLink(context: AccountContext, link: AyuScreenLink, pus
         push(ayuGramSupporterController(context: context))
     case .video:
         push(ayuGramVideoSettingsController(context: context))
+    case .proFeatures:
+        push(ayuGramProFeaturesScreen(context: context))
     case .readAllMessages:
         let data = context.sharedContext.currentPresentationData.with { $0 }
         let locale = data.strings.baseLanguageCode
