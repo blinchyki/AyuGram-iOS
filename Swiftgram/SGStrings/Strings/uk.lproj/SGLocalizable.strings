@@ -158,6 +158,8 @@
 "Settings.Stories.DisableSwipeToRecord" = "Вимкнути \"Свайп для запису\"";
 
 "Settings.Translation.QuickTranslateButton" = "Кнопка швидкого перекладу";
+"Settings.Translation.Backend.system" = "На пристрої (iOS)";
+"Settings.Translation.Backend.System.Notice" = "Повідомлення перекладаються просто на iPhone через Apple Translate, на сервери нічого не йде. Уперше iOS може попросити завантажити мову.";
 
 "Stories.Warning.Author" = "Автор";
 "Stories.Warning.ViewStory" = "Переглянути історію?";
