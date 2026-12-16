@@ -1165,11 +1165,11 @@ final class ProfileScreenComponent: Component {
             self.sectionStackView.onExpand = { [weak self] id in
                 self?.rowExpanded(id)
             }
-            self.infoCardView.onButton = { [weak self] _ in
-                self?.aboutButtonTapped()
+            self.infoCardView.onButton = { [weak self] id in
+                self?.ayuRowButtonTapped(id)
             }
-            self.sectionStackView.onButton = { [weak self] _ in
-                self?.aboutButtonTapped()
+            self.sectionStackView.onButton = { [weak self] id in
+                self?.ayuRowButtonTapped(id)
             }
             self.sectionStackView.onFooterLink = { [weak self] sectionId, url in
                 guard let self, let footer = self.stackFooters[sectionId], let action = ProfileScreenComponent.botCommentLinkAction(footer, url: url) else {
@@ -1465,7 +1465,11 @@ final class ProfileScreenComponent: Component {
                 }
                 // The rows' text is built in the sentinel colours, the same in both looks; the cards draw it in `cardColors`
                 // as layers whose colours animate on the look switch (`ProfileInfoRowView.tinted`).
-                let infoRows = ProfileScreenComponent.infoRows(content.infoRows, rowContext: snapshot.rowContext, textContext: textContext, strings: environment.strings, colors: .textSentinels)
+                var infoRows = ProfileScreenComponent.infoRows(content.infoRows, rowContext: snapshot.rowContext, textContext: textContext, strings: environment.strings, colors: .textSentinels)
+                self.ayuBioSwitch = snapshot.isMediaOnly ? nil : ayuProfileBioSwitch(data: component.data)
+                if let ayuBioSwitch = self.ayuBioSwitch, let index = infoRows.firstIndex(where: { $0.row.id == "bio" }), infoRows[index].row.button == nil {
+                    infoRows[index].row.button = ProfileInfoCardView.Row.Button(title: ayuProfileBioSwitchTitle(ayuShown: ayuBioSwitch.ayuShown, strings: environment.strings))
+                }
                 var infoInteractions = Dictionary(infoRows.map { ($0.row.id, $0.interaction) }, uniquingKeysWith: { first, _ in first })
                 let infoRowHeights = self.infoCardView.measure(rows: infoRows.map(\.row), width: cardWidth, context: component.context, theme: theme, colors: cardColors, transition: transition)
                 let encryptionKeyImage = component.data?.encryptionKeyFingerprint.flatMap { secretChatKeyImage($0, size: CGSize(width: 24.0, height: 24.0)) }
@@ -2272,6 +2276,30 @@ final class ProfileScreenComponent: Component {
             dimView.alpha = dimBase + dimScroll
         }
 
+        private func ayuApplyCoverFade(_ view: UIView, enabled: Bool) {
+            let height = view.bounds.height
+            guard enabled, height > 1.0 else {
+                if view.layer.mask != nil {
+                    view.layer.mask = nil
+                }
+                return
+            }
+            let mask = (view.layer.mask as? CAGradientLayer) ?? CAGradientLayer()
+            let fade = min(180.0, height * 0.4)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            mask.frame = view.bounds
+            mask.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.black.withAlphaComponent(0.55).cgColor, UIColor.clear.cgColor]
+            let start = max(0.0, 1.0 - fade / height)
+            mask.locations = [0.0, NSNumber(value: Double(start)), NSNumber(value: Double(start + (1.0 - start) * 0.5)), 1.0]
+            mask.startPoint = CGPoint(x: 0.5, y: 0.0)
+            mask.endPoint = CGPoint(x: 0.5, y: 1.0)
+            if view.layer.mask !== mask {
+                view.layer.mask = mask
+            }
+            CATransaction.commit()
+        }
+
         private func ayuUpdateCover(peerId: EnginePeer.Id?, coverMedia: AyuGramProfileLocalMedia?, backdropMedia: AyuGramProfileLocalMedia?, extends: Bool, ambient: Bool, style: AyuGramProfileStyle?, height: CGFloat, viewportSize: CGSize, isDark: Bool, topInset: CGFloat) {
             let width = viewportSize.width
             let active = !self.isPhotoExpanded && !self.ayuDesignerPaused
@@ -2431,6 +2459,7 @@ final class ProfileScreenComponent: Component {
                 view.brightness = brightness
                 view.isActive = active
                 view.alpha = self.isPhotoExpanded ? 0.0 : 1.0
+                self.ayuApplyCoverFade(view, enabled: ambient || backdropMedia != nil || style?.list == .gradient)
             } else {
                 self.core.ayuCoverMotionView = nil
                 if let view = self.ayuCoverView {
@@ -4537,6 +4566,18 @@ final class ProfileScreenComponent: Component {
                     overlay?.view.removeFromSuperview()
                 })
             })
+        }
+
+        private var ayuBioSwitch: (rawId: Int64, ayuShown: Bool)?
+
+        private func ayuRowButtonTapped(_ id: String) {
+            if id == "bio", let ayuBioSwitch = self.ayuBioSwitch {
+                AyuGramBioChoice.shared.toggle(rawId: ayuBioSwitch.rawId)
+                self.expandedRowIds.remove("bio")
+                self.state?.updated(transition: ComponentTransition(animation: .curve(duration: 0.35, curve: .slide)))
+                return
+            }
+            self.aboutButtonTapped()
         }
 
         /// A tap performs the row's action, or opens its menu (a regular phone number), as `profileRowInteraction` says.

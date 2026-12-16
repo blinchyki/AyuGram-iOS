@@ -457,10 +457,20 @@ extension ProfilePageCore {
         }
         for slot in AyuGramProfileLayoutItem.stickerSlots {
             if let source = info.stickers[slot] {
-                bottom = info.stickerGeometry(slot, source: source, width: width).extendingContentBottom(bottom)
+                let geometry = info.stickerGeometry(slot, source: source, width: width)
+                let shift = self.ayuStickerShift(centerY: geometry.center.y)
+                bottom = geometry.extendingContentBottom(bottom - shift) + shift
             }
         }
         return bottom
+    }
+
+    private func ayuStickerShift(centerY: CGFloat) -> CGFloat {
+        guard let info = self.ayuDesigner.info, !info.designing, let card = self.host?.pageCoreAyuDesignCards["info"] as? ProfileInfoCardView, let expansion = card.ayuExpansion else {
+            return 0.0
+        }
+        let top = card.convert(CGPoint(x: 0.0, y: expansion.top), to: self.pageContentView).y
+        return centerY > top ? expansion.extra : 0.0
     }
 
     private func ayuScheduleDesignerFastPass() {
@@ -589,8 +599,9 @@ extension ProfilePageCore {
             if view.bounds != geometry.bounds {
                 view.bounds = geometry.bounds
             }
-            if view.center != geometry.center {
-                view.center = geometry.center
+            let center = CGPoint(x: geometry.center.x, y: geometry.center.y + self.ayuStickerShift(centerY: geometry.center.y))
+            if view.center != center {
+                view.center = center
             }
             if view.layer.cornerRadius != geometry.cornerRadius {
                 view.layer.cornerRadius = geometry.cornerRadius

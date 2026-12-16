@@ -182,7 +182,7 @@ extension ProfileSnapshot {
             phone: user.phone.flatMap { $0.isEmpty ? nil : formatPhoneNumber(context: context, number: $0) },
             usernames: usernames,
             birthday: birthday,
-            about: (user.botInfo == nil ? ayuProfileBio(peerId: user.id) : nil) ?? cachedUserData?.about,
+            about: ayuProfileShownBio(user: user, telegramBio: cachedUserData?.about),
             note: cachedUserData?.note?.text,
             headerHasMore: peerInfoUserHeaderHasMore(user, isSecretChat: isSecretChat, isContact: data.isContact),
             canReport: peerInfoCanReportUser(user, accountPeerId: context.account.peerId),

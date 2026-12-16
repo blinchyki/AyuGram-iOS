@@ -80,7 +80,7 @@ private enum AyuScreenToggle: Equatable {
 }
 
 private enum AyuScreenLink: Equatable {
-    case history, appearance, effects, update, checkUpdates, channel, developer, importChat, silentSending, sessionLog, buildInfo, reportScam, searchEngine, assistant, aiProvider, aiKey, aiModel, donate, aiLanguage, aiPersona, aiStyle, aiChatPrefix, aiTypingSpeed, larpStars, larpTon, plugins, supporter, video, profileExtras, deepLinks, hiddenChats, exportSettings, importSettings, ghostExceptions, sendingSettings, swiftgram, swiftgramPro, panels, readAllMessages
+    case history, appearance, effects, update, checkUpdates, channel, developer, importChat, silentSending, sessionLog, buildInfo, reportScam, searchEngine, assistant, aiProvider, aiKey, aiModel, donate, aiLanguage, aiPersona, aiStyle, aiChatPrefix, aiTypingSpeed, larpStars, larpTon, plugins, supporter, video, profileExtras, deepLinks, hiddenChats, exportSettings, importSettings, ghostExceptions, sendingSettings, swiftgram, swiftgramPro, panels, readAllMessages, chatListLook
     case page(AyuScreenPage)
     case profileDesigner
     case spotify
@@ -360,6 +360,9 @@ private func ayuScreenAllEntries(data: PresentationData, privacy: AyuGramPrivacy
     entries.append(.link(id: 616, section: .client, link: .plugins, symbol: "puzzlepiece.extension.fill", tint: .green, title: s("Ayu.Plugins.Title"), label: AyuGramPluginManager.shared.plugins.isEmpty ? "" : "\(AyuGramPluginManager.shared.plugins.filter { $0.enabled }.count)"))
     entries.append(.link(id: 617, section: .client, link: .profileExtras, symbol: "person.crop.circle.badge.plus", tint: .blue, title: s("Ayu.ProfileExtras.Title"), label: ""))
     entries.append(.link(id: 619, section: .client, link: .panels, symbol: "dock.rectangle", tint: .indigo, title: s("Ayu.Panels.Title"), label: ""))
+    if hasAppearance {
+        entries.append(.link(id: 6195, section: .client, link: .chatListLook, symbol: "list.bullet.rectangle.portrait.fill", tint: .teal, title: s("Ayu.ChatList.Title"), label: ""))
+    }
     entries.append(.link(id: 618, section: .client, link: .profileDesigner, symbol: "square.on.square.dashed", tint: .purple, title: s("Ayu.Designer.Title"), label: ""))
     if hasAppearance {
         entries.append(.link(id: 620, section: .client, link: .appearance, symbol: "paintbrush.fill", tint: .pink, title: data.strings.Appearance_Title, label: ""))
@@ -821,6 +824,8 @@ private func ayuScreenOpenLink(context: AccountContext, link: AyuScreenLink, pus
         push(ayuGramSendingSettingsController(context: context))
     case .panels:
         push(ayuGramPanelsController(context: context))
+    case .chatListLook:
+        push(ayuGramChatListLookController(context: context))
     case .exportSettings:
         ayuGramExportSettings(context: context, present: present)
     case .importSettings:

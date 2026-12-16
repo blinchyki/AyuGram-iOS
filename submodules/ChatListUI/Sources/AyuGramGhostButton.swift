@@ -62,3 +62,21 @@ private let ayuGhostIconOn: UIImage? = {
 func ayuGramGhostButtonIcon(enabled: Bool) -> UIImage {
     return (enabled ? ayuGhostIconOn : ayuGhostIconOff) ?? UIImage()
 }
+
+private let ayuSettingsIcon: UIImage? = {
+    guard let symbol = UIImage(systemName: "gearshape", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19.0, weight: .regular)) else {
+        return nil
+    }
+    let image = generateImage(CGSize(width: 30.0, height: 30.0), rotatedContext: { size, context in
+        context.clear(CGRect(origin: .zero, size: size))
+        UIGraphicsPushContext(context)
+        let rect = CGRect(x: floor((size.width - symbol.size.width) * 0.5), y: floor((size.height - symbol.size.height) * 0.5), width: symbol.size.width, height: symbol.size.height)
+        symbol.withTintColor(.black, renderingMode: .alwaysOriginal).draw(in: rect)
+        UIGraphicsPopContext()
+    })
+    return image?.withRenderingMode(.alwaysTemplate)
+}()
+
+public func ayuGramSettingsButtonIcon() -> UIImage {
+    return ayuSettingsIcon ?? UIImage()
+}

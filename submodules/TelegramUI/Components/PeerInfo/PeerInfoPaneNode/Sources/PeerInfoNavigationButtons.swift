@@ -78,7 +78,6 @@ public struct PeerInfoNavigationFlags: Equatable {
     public var canEditBotPreviews = false
     /// The stories pane shows the account's own stories.
     public var isOwnStories = false
-    /// Swiftgram: Settings is pushed rather than a tab when the tab bar is hidden, so it needs a way back.
     public var sgShowsBackInSettings = false
 
     public init() {
@@ -96,9 +95,10 @@ public func peerInfoNavigationButtonSets(_ flags: PeerInfoNavigationFlags) -> (n
         return (normal, expanded)
     }
     if flags.isSettings {
-        normal.left.append(.qrCode)
         if flags.sgShowsBackInSettings {
-            normal.left.append(.back)
+            normal.right.append(.qrCode)
+        } else {
+            normal.left.append(.qrCode)
         }
         normal.right.append(.search)
         normal.right.append(.edit)

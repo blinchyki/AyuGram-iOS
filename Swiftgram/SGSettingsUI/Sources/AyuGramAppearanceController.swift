@@ -191,7 +191,7 @@ public func ayuGramAppearanceController(context: AccountContext, scope: AyuGramA
         let settings = AyuGramAppearance.shared.effectiveSettings(for: scope)
         let locale = data.strings.baseLanguageCode
         var customEntries: [AyuAppearanceEntry] = []
-        var settingsEntries: [AyuAppearanceSettingEntry] = [
+        var settingsEntries: [AyuAppearanceSettingEntry] = scope == .chatList ? [] : [
             .header(id: 0, section: .media, text: i18n(scope == .chatList ? "Ayu.ChatListBackground" : "Ayu.ConversationBackground", locale), badge: nil),
             .action(id: 1, section: .media, actionType: .photo, text: data.strings.Common_ChoosePhoto, kind: .generic),
             .action(id: 2, section: .media, actionType: .video, text: i18n("Ayu.ChooseVideo", locale), kind: .generic),
@@ -203,10 +203,6 @@ public func ayuGramAppearanceController(context: AccountContext, scope: AyuGramA
             .rangedPercentageSlider(id: 8, section: .blur, settingName: .blur, value: Int32((settings.blur * 100).rounded()), minimum: 0, maximum: 100)
         ]
         if scope == .chatList {
-            settingsEntries += [
-                .header(id: 9, section: .rows, text: i18n("Ayu.RowOpacity", locale), badge: nil),
-                .rangedPercentageSlider(id: 10, section: .rows, settingName: .rows, value: Int32((settings.rowOpacity * 100).rounded()), minimum: 35, maximum: 100)
-            ]
             let stored = settings
             let effects = stored.effects
             customEntries.append(.direction(effects.particleDirection))
@@ -241,7 +237,9 @@ public func ayuGramAppearanceController(context: AccountContext, scope: AyuGramA
                 settingsEntries.append(.notice(id: 26, section: .effects, text: i18n("Ayu.ParticlesHoldHint", locale)))
             }
         }
-        settingsEntries.append(.action(id: 51, section: .reset, actionType: .reset, text: data.strings.AutoDownloadSettings_Reset, kind: .destructive))
+        if scope != .chatList {
+            settingsEntries.append(.action(id: 51, section: .reset, actionType: .reset, text: data.strings.AutoDownloadSettings_Reset, kind: .destructive))
+        }
         if scope == .chatList {
             let personal = AyuGramPersonalization.shared.settings
             var fontName = i18n("Ayu.FontDefault", locale)
@@ -282,7 +280,8 @@ public func ayuGramAppearanceController(context: AccountContext, scope: AyuGramA
             settingsEntries.append(.toggle(id: 75, section: .oled, settingName: .oled, value: AyuGramOLEDMode.isEnabled, text: i18n("Ayu.OLED", locale), enabled: true))
             settingsEntries.append(.notice(id: 76, section: .oled, text: i18n("Ayu.OLED.Info", locale)))
         }
-        let entries: [AyuAppearanceEntry] = ([.preview(scope, settings)] + settingsEntries.map(AyuAppearanceEntry.setting) + customEntries).sorted(by: { $0.stableId < $1.stableId })
+        let previewEntries: [AyuAppearanceEntry] = scope == .chatList ? [] : [.preview(scope, settings)]
+        let entries: [AyuAppearanceEntry] = (previewEntries + settingsEntries.map(AyuAppearanceEntry.setting) + customEntries).sorted(by: { $0.stableId < $1.stableId })
         let state = ItemListControllerState(presentationData: ItemListPresentationData(data), title: .text(scope == .chatList ? data.strings.Appearance_Title : data.strings.Wallpaper_Title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: data.strings.Common_Back))
         return (state, (ItemListNodeState(presentationData: ItemListPresentationData(data), entries: entries, style: .blocks), arguments))
     }
@@ -363,7 +362,7 @@ private final class AyuGramObserverBox: NSObject {
     }
 }
 
-private final class AyuGramAppearanceMediaPicker: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+final class AyuGramAppearanceMediaPicker: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
     private let context: AccountContext
     private let scope: AyuGramAppearanceScope
     weak var controller: UIViewController?

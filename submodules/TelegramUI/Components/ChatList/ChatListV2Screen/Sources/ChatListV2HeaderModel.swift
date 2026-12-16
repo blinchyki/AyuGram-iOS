@@ -15,6 +15,7 @@ import TooltipUI
 import ChatListUI
 import ChatTitleView
 import AvatarNode
+import SGSimpleSettings
 
 /// The header's per-location state (design section 4: `ChatListLocationContext` rewritten for v2, from the same
 /// signals): the title with the network status, proxy, lock and emoji status; the buttons (Edit/Done, Compose, the story
@@ -42,10 +43,14 @@ final class ChatListV2HeaderModel {
     var rightButton: NavigationBarComponent.Button?
     var proxyButton: NavigationBarComponent.Button?
     var storyButton: NavigationBarComponent.Button?
+    var settingsButton: NavigationBarComponent.Button?
     private(set) var toolbar: Toolbar?
 
     var rightButtons: [NavigationBarComponent.Button] {
         var result: [NavigationBarComponent.Button] = []
+        if let settingsButton = self.settingsButton {
+            result.append(settingsButton)
+        }
         if let rightButton = self.rightButton {
             result.append(rightButton)
         }
@@ -168,10 +173,22 @@ final class ChatListV2HeaderModel {
             }
         }
 
+        let hideTabBarSignal: Signal<Bool, NoError> = Signal { subscriber in
+            subscriber.putNext(SGSimpleSettings.shared.hideTabBar)
+            let observer = NotificationCenter.default.addObserver(forName: AyuGramTabBarLayout.didChange, object: nil, queue: .main) { _ in
+                subscriber.putNext(SGSimpleSettings.shared.hideTabBar)
+            }
+            return ActionDisposable {
+                NotificationCenter.default.removeObserver(observer)
+            }
+        }
+        |> distinctUntilChanged
+
         switch location {
         case .chatList:
             if !hideNetworkActivityStatus {
                 self.titleDisposable = combineLatest(queue: .mainQueue(),
+                    hideTabBarSignal,
                     networkState,
                     hasProxy,
                     passcode,
@@ -180,11 +197,12 @@ final class ChatListV2HeaderModel {
                     peerStatus,
                     presentationDataSignal,
                     storyPostingAvailable
-                ).startStrict(next: { [weak self] networkState, proxy, passcode, stateAndFilterId, isReorderingTabs, peerStatus, presentationData, storyPostingAvailable in
+                ).startStrict(next: { [weak self] hideTabBar, networkState, proxy, passcode, stateAndFilterId, isReorderingTabs, peerStatus, presentationData, storyPostingAvailable in
                     guard let self else {
                         return
                     }
                     self.updateChatList(
+                        hideTabBar: hideTabBar,
                         networkState: networkState,
                         proxy: proxy,
                         passcode: passcode,
@@ -615,6 +633,21 @@ final class ChatListV2HeaderModel {
         }
     }
 
+    private func openSettings() {
+        guard let rootController = self.context.sharedContext.mainWindow?.viewController as? TelegramRootControllerInterface, let accountSettingsController = rootController.accountSettingsController else {
+            return
+        }
+        if accountSettingsController.parent is TabBarController {
+            rootController.openSettings(edit: false)
+            return
+        }
+        if let navigationController = accountSettingsController.navigationController as? NavigationController {
+            let _ = navigationController.popToViewController(accountSettingsController, animated: true)
+            return
+        }
+        (self.screen?.navigationController as? NavigationController)?.pushViewController(accountSettingsController)
+    }
+
     var sideListAvatarButtonNodes: (button: ASDisplayNode, avatar: UIView)? {
         guard let node = self.sideListAvatarNode, node.isNodeLoaded else {
             return nil
@@ -623,6 +656,7 @@ final class ChatListV2HeaderModel {
     }
 
     private func updateChatList(
+        hideTabBar: Bool,
         networkState: AccountNetworkState,
         proxy: (Bool, Bool),
         passcode: (Bool, Bool),
@@ -759,6 +793,25 @@ final class ChatListV2HeaderModel {
                     )
                 } else {
                     self.storyButton = nil
+                }
+
+                if hideTabBar {
+                    self.settingsButton = NavigationBarComponent.Button(id: "settings",
+                        content: .image(ayuGramSettingsButtonIcon()),
+                        action: { [weak self] _ in
+                            self?.openSettings()
+                        },
+                        contextAction: { [weak self] sourceView, gesture in
+                            guard let self else {
+                                return
+                            }
+                            if let rootController = self.context.sharedContext.mainWindow?.viewController as? TelegramRootControllerInterface, let accountSettingsController = rootController.accountSettingsController {
+                                accountSettingsController.tabBarItemContextActionRawUIView(sourceView: sourceView, gesture: gesture)
+                            }
+                        }
+                    )
+                } else {
+                    self.settingsButton = nil
                 }
             } else {
                 let screen = self.screen

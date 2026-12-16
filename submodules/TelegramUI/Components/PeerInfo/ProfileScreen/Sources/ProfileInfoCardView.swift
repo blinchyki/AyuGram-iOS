@@ -268,6 +268,22 @@ final class ProfileInfoCardView: UIView {
         return self.rowViews[id]
     }
 
+    var ayuExpansion: (top: CGFloat, extra: CGFloat)? {
+        var top: CGFloat?
+        var extra: CGFloat = 0.0
+        for row in self.rows {
+            guard let view = self.rowViews[row.id], view.ayuExpansionExtraHeight > 0.5 else {
+                continue
+            }
+            extra += view.ayuExpansionExtraHeight
+            top = min(top ?? view.frame.minY, view.frame.minY)
+        }
+        guard let top, extra > 0.5 else {
+            return nil
+        }
+        return (top, extra)
+    }
+
     /// Places the rows measured last. `background(y)` is the card's colour at `y` in this card's coordinates.
     func update(size: CGSize, background: (CGFloat) -> UIColor, colors: Colors, transition: ComponentTransition) {
         self.fill.layer.frame = CGRect(origin: CGPoint(), size: size)
@@ -352,6 +368,7 @@ final class ProfileInfoRowView: ContextControllerSourceView {
     private var valueSize = CGSize()
     private var extraSize = CGSize()
     private var showsMore = false
+    private(set) var ayuExpansionExtraHeight: CGFloat = 0.0
     private(set) var isInMenu = false
 
     var onTap: ((String, UIView) -> Void)?
@@ -729,6 +746,7 @@ final class ProfileInfoRowView: ContextControllerSourceView {
     func measure(row: ProfileInfoCardView.Row, width: CGFloat, context: AccountContext, theme: PresentationTheme, colors: ProfileInfoCardView.Colors, transition: ComponentTransition) -> CGFloat {
         self.row = row
         self.isGestureEnabled = row.hasMenu
+        self.ayuExpansionExtraHeight = 0.0
         if let custom = row.custom {
             return self.measureCustom(custom, row: row, width: width, transition: transition)
         }
@@ -736,11 +754,18 @@ final class ProfileInfoRowView: ContextControllerSourceView {
         let valueWidth = row.isAction ? max(1.0, width - ProfileInfoRowView.actionTextX(row) - ProfileInfoCardView.horizontalInset) : ProfileInfoRowView.valueWidth(width: width, hasIcon: row.icon != nil)
         var shownValue = row.value
         var maximumLines = row.isAction ? 1 : 0
+        var ayuExpansionDelta: CGFloat?
         if let collapse = row.collapse {
             self.measureNode.attributedText = row.value
             self.measureNode.maximumNumberOfLines = 0
             let measured = self.measureNode.updateLayoutInfo(CGSize(width: valueWidth, height: .greatestFiniteMagnitude))
             maximumLines = profileCollapsedMaximumLines(measuredLineCount: measured.numberOfLines, isExpanded: collapse.isExpanded)
+            if collapse.isExpanded {
+                self.measureNode.attributedText = collapse.collapsedValue
+                self.measureNode.maximumNumberOfLines = profileCollapsedMaximumLines(measuredLineCount: measured.numberOfLines, isExpanded: false)
+                let collapsedLayout = self.measureNode.updateLayoutInfo(CGSize(width: valueWidth, height: .greatestFiniteMagnitude))
+                ayuExpansionDelta = max(0.0, measured.size.height - collapsedLayout.size.height)
+            }
             if !collapse.isExpanded {
                 shownValue = collapse.collapsedValue
             }
@@ -767,6 +792,9 @@ final class ProfileInfoRowView: ContextControllerSourceView {
         if let valueComponentView = self.valueView.view, valueComponentView.superview == nil {
             valueComponentView.isUserInteractionEnabled = false
             self.extracted.contentView.insertSubview(valueComponentView, belowSubview: self.moreView)
+        }
+        if let ayuExpansionDelta {
+            self.ayuExpansionExtraHeight = ayuExpansionDelta
         }
         if let collapse = row.collapse, !collapse.isExpanded {
             self.showsMore = profileRowShowsMore(isExpanded: collapse.isExpanded, isTruncated: self.valueExternal.layout?.truncated ?? false, collapsedLength: collapse.collapsedValue.length, fullLength: row.value.length)

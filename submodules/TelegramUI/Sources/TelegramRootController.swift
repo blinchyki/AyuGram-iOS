@@ -287,7 +287,9 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             }
             strongSelf.pushViewController(debugController(sharedContext: strongSelf.context.sharedContext, context: strongSelf.context))
         }
-        controllers.append(accountSettingsController)
+        if !SGSimpleSettings.shared.hideTabBar {
+            controllers.append(accountSettingsController)
+        }
         AyuGramTabBarLayout.tag(contactsController.tabBarItem, id: AyuGramTabBarLayout.contacts)
         AyuGramTabBarLayout.tag(callListController.tabBarItem, id: AyuGramTabBarLayout.calls)
         AyuGramTabBarLayout.tag(chatListController.tabBarItem, id: AyuGramTabBarLayout.chats)
@@ -296,7 +298,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         controllers = self.ayuOrderedTabs(controllers, contacts: contactsController, calls: callListController, news: newsController, chats: chatListController, settings: accountSettingsController)
                 
         let chatsIndex = controllers.firstIndex(where: { $0 === chatListController }) ?? 0
-        let settingsIndex = controllers.firstIndex(where: { $0 === accountSettingsController }) ?? (controllers.count - 1)
+        let settingsIndex = controllers.firstIndex(where: { $0 === accountSettingsController }) ?? chatsIndex
         tabBarController.setControllers(controllers, selectedIndex: restoreSettignsController != nil ? settingsIndex : chatsIndex)
         
         self.contactsController = contactsController
@@ -491,7 +493,12 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             controllers.append(newsController)
         }
         controllers.append(self.chatListController!)
-        controllers.append(self.accountSettingsController!)
+        if !SGSimpleSettings.shared.hideTabBar {
+            if let settingsController = self.accountSettingsController, self.viewControllers.contains(where: { $0 === settingsController }) {
+                self.setViewControllers(self.viewControllers.filter { $0 !== settingsController }, animated: false)
+            }
+            controllers.append(self.accountSettingsController!)
+        }
         controllers = self.ayuOrderedTabs(controllers, contacts: self.contactsController, calls: self.callListController, news: self.newsController, chats: self.chatListController, settings: self.accountSettingsController)
 
         // A removed selected tab would otherwise fall back to index 0 (Contacts): select Chats instead.
@@ -1175,6 +1182,8 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     
         if let index = rootTabController.controllers.firstIndex(where: { $0 === self.accountSettingsController }) {
             rootTabController.selectedIndex = index
+        } else if let accountSettingsController = self.accountSettingsController {
+            self.pushViewController(accountSettingsController, animated: false)
         }
         
         if edit {

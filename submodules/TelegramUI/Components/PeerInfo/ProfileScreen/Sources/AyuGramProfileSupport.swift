@@ -9,6 +9,7 @@ import SwiftSignalKit
 import SGSimpleSettings
 import AyuGramProfileExtras
 import SGStrings
+import PeerInfoData
 
 let ayuProfileFakeGiftPrefix = "ayufake:"
 private let ayuProfileOrbitLimit = 8
@@ -186,6 +187,29 @@ func ayuProfileBio(peerId: EnginePeer.Id) -> String? {
         return nil
     }
     return AyuGramProfileRelay.shared.bio(rawId: ayuGramRawPeerId(peerId))
+}
+
+func ayuProfileShownBio(user: TelegramUser, telegramBio: String?) -> String? {
+    guard user.botInfo == nil, ayuGramProfileExtrasSupported(user.id) else {
+        return telegramBio
+    }
+    return AyuGramBioChoice.shared.resolve(rawId: ayuGramRawPeerId(user.id), ayuBio: ayuProfileBio(peerId: user.id), telegramBio: telegramBio).text
+}
+
+func ayuProfileBioSwitch(data: PeerInfoScreenData?) -> (rawId: Int64, ayuShown: Bool)? {
+    guard let data, data.savedMessagesPeer == nil, let peer = data.peer, case let .user(user) = peer, user.botInfo == nil, ayuGramProfileExtrasSupported(user.id) else {
+        return nil
+    }
+    let rawId = ayuGramRawPeerId(user.id)
+    let resolved = AyuGramBioChoice.shared.resolve(rawId: rawId, ayuBio: ayuProfileBio(peerId: user.id), telegramBio: (data.cachedData as? CachedUserData)?.about)
+    guard resolved.canSwitch else {
+        return nil
+    }
+    return (rawId, resolved.ayuShown)
+}
+
+func ayuProfileBioSwitchTitle(ayuShown: Bool, strings: PresentationStrings) -> String {
+    return i18n(ayuShown ? "Ayu.Bio.ShowTelegram" : "Ayu.Bio.ShowAyuGram", strings.baseLanguageCode)
 }
 
 func ayuProfileStyle(peerId: EnginePeer.Id) -> AyuGramProfileStyle? {

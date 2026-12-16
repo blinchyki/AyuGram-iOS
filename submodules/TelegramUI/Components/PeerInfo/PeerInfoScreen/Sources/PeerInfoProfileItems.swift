@@ -305,8 +305,21 @@ func infoItems(
                 }))
             }
             
-            let ayuBio: String? = user.botInfo == nil && ayuGramProfileExtrasSupported(user.id) ? AyuGramProfileRelay.shared.bio(rawId: ayuGramRawPeerId(user.id)) : nil
-            let ayuAboutText: String? = ayuBio ?? cachedData.about
+            let ayuBioRawId = ayuGramRawPeerId(user.id)
+            let ayuBioResolved: (text: String?, ayuShown: Bool, canSwitch: Bool)
+            if user.botInfo == nil && ayuGramProfileExtrasSupported(user.id) {
+                ayuBioResolved = AyuGramBioChoice.shared.resolve(rawId: ayuBioRawId, ayuBio: AyuGramProfileRelay.shared.bio(rawId: ayuBioRawId), telegramBio: cachedData.about)
+            } else {
+                ayuBioResolved = (cachedData.about, false, false)
+            }
+            let ayuAboutText: String? = ayuBioResolved.text
+            var ayuBioButton: PeerInfoScreenLabeledValueItem.Button?
+            if ayuBioResolved.canSwitch {
+                ayuBioButton = PeerInfoScreenLabeledValueItem.Button(title: i18n(ayuBioResolved.ayuShown ? "Ayu.Bio.ShowTelegram" : "Ayu.Bio.ShowAyuGram", presentationData.strings.baseLanguageCode), action: {
+                    AyuGramBioChoice.shared.toggle(rawId: ayuBioRawId)
+                    interaction.requestLayout(true)
+                })
+            }
             var hasAbout = false
             if let about = ayuAboutText, !about.isEmpty {
                 hasAbout = true
@@ -382,7 +395,7 @@ func infoItems(
                     }
                     items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemAbout, label: label, text: ayuAboutText ?? "", textColor: .primary, textBehavior: .multiLine(maxLines: 100, enabledEntities: user.isPremium ? enabledPublicBioEntities : enabledPrivateBioEntities), action: isMyProfile ? { node, _ in
                         bioContextAction(node, nil, nil)
-                    } : nil, linkItemAction: bioLinkAction, button: actionButton, contextAction: bioContextAction, requestLayout: { animated in
+                    } : nil, linkItemAction: bioLinkAction, button: actionButton ?? ayuBioButton, contextAction: bioContextAction, requestLayout: { animated in
                         interaction.requestLayout(animated)
                     }))
                 }

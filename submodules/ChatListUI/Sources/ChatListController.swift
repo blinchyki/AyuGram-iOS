@@ -7560,7 +7560,17 @@ private final class ChatListLocationContext {
             }
         }
         |> distinctUntilChanged
-        let hideStoriesAndGhostSignal = combineLatest(hideStoriesSignal, ayuGhostSignal)
+        let ayuHideTabBarSignal: Signal<Bool, NoError> = Signal { subscriber in
+            subscriber.putNext(SGSimpleSettings.shared.hideTabBar)
+            let observer = NotificationCenter.default.addObserver(forName: AyuGramTabBarLayout.didChange, object: nil, queue: .main) { _ in
+                subscriber.putNext(SGSimpleSettings.shared.hideTabBar)
+            }
+            return ActionDisposable {
+                NotificationCenter.default.removeObserver(observer)
+            }
+        }
+        |> distinctUntilChanged
+        let hideStoriesAndGhostSignal = combineLatest(hideStoriesSignal, ayuGhostSignal, ayuHideTabBarSignal)
         
         let passcode = context.sharedContext.accountManager.accessChallengeData()
         |> map { view -> (Bool, Bool) in
@@ -8088,7 +8098,7 @@ private final class ChatListLocationContext {
                 // MARK: Swiftgram
                 if SGSimpleSettings.shared.hideTabBar {
                     self.settingsButton = NavigationBarComponent.Button(id: "settings",
-                        content: .more,
+                        content: .image(ayuGramSettingsButtonIcon()),
                         action: { [weak self] _ in
                             self?.parentController?.settingsPressed()
                         },
@@ -8523,11 +8533,18 @@ public func resolveChatListNavigationTarget(navigationController: NavigationCont
 extension ChatListControllerImpl {
 
     @objc fileprivate func settingsPressed() {
-        if let rootController = self.context.sharedContext.mainWindow?.viewController as? TelegramRootControllerInterface {
-            if let accountSettingsController = rootController.accountSettingsController {
-                (self.navigationController as? NavigationController)?.pushViewController(accountSettingsController)
-            }
+        guard let rootController = self.context.sharedContext.mainWindow?.viewController as? TelegramRootControllerInterface, let accountSettingsController = rootController.accountSettingsController else {
+            return
         }
+        if accountSettingsController.parent is TabBarController {
+            rootController.openSettings(edit: false)
+            return
+        }
+        if let navigationController = accountSettingsController.navigationController as? NavigationController {
+            let _ = navigationController.popToViewController(accountSettingsController, animated: true)
+            return
+        }
+        (self.navigationController as? NavigationController)?.pushViewController(accountSettingsController)
     }
 }
 

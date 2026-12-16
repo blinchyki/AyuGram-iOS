@@ -14,6 +14,7 @@ final class SettingsBarKeys {
     private lazy var items = PeerInfoNavigationItems(slotNode: self.iconButton)
     private var didApply = false
     private var appliedIsEditing: Bool?
+    private var appliedIsPushed: Bool?
     private var appliedTheme: PresentationTheme?
     private var appliedStrings: PresentationStrings?
     private var iconColor: UIColor?
@@ -61,18 +62,21 @@ final class SettingsBarKeys {
             return
         }
         // Applied again on a mode, theme or language change (the keys' titles: Edit, Cancel, Done).
-        if self.appliedIsEditing == isEditing && self.appliedTheme === presentationData.theme && self.appliedStrings === presentationData.strings {
+        let isPushed = !(controller.parent is TabBarController) && (controller.navigationController?.viewControllers.count ?? 0) > 1
+        if self.appliedIsEditing == isEditing && self.appliedIsPushed == isPushed && self.appliedTheme === presentationData.theme && self.appliedStrings === presentationData.strings {
             if let buttonColor {
                 self.updateIconColor(buttonColor)
             }
             return
         }
         self.appliedIsEditing = isEditing
+        self.appliedIsPushed = isPushed
         self.appliedTheme = presentationData.theme
         self.appliedStrings = presentationData.strings
         var flags = PeerInfoNavigationFlags()
         flags.isSettings = true
         flags.isEditing = isEditing
+        flags.sgShowsBackInSettings = isPushed
         let set = peerInfoNavigationButtonSets(flags).normal
         if let slotKey = set.slotKey {
             self.iconButton.update(key: slotKey, strings: presentationData.strings)

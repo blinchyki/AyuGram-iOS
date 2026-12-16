@@ -20,6 +20,9 @@ public final class AyuGramBackdropView: UIView {
     public typealias Scope = AyuGramAppearanceScope
     private let scope: Scope
     private let imageView = UIImageView()
+    private let gradientLayer = CAGradientLayer()
+    private var appliedGradient: AyuGramChatListGradient?
+    private var gradientAnimating = false
     private let blurView = UIVisualEffectView(effect: UIBlurEffect(style: .regular))
     private let dimView = UIView()
     private let rowTintView = UIView()
@@ -47,6 +50,8 @@ public final class AyuGramBackdropView: UIView {
         clipsToBounds = true
         imageView.contentMode = .scaleAspectFill
         addSubview(imageView)
+        gradientLayer.isHidden = true
+        layer.addSublayer(gradientLayer)
         addSubview(blurView)
         addSubview(dimView)
         addSubview(rowTintView)
@@ -65,8 +70,10 @@ public final class AyuGramBackdropView: UIView {
         applyParallax()
         let settings = AyuGramAppearance.shared.effectiveSettings(for: scope)
         let enabled = scope == .chatList ? settings.chatList : settings.conversations
-        let nextURL = enabled ? AyuGramAppearance.shared.mediaURL(for: scope) : nil
-        isHidden = nextURL == nil
+        let gradient = enabled && scope == .chatList ? settings.activeGradient : nil
+        let nextURL = enabled && gradient == nil ? AyuGramAppearance.shared.mediaURL(for: scope) : nil
+        isHidden = nextURL == nil && gradient == nil
+        applyGradient(gradient)
         if url != nextURL {
             generation += 1
             url = nextURL
@@ -105,14 +112,62 @@ public final class AyuGramBackdropView: UIView {
                 }
             }
         }
-        let blurAllowed = settings.blur > 0.01 && AyuGramBackdropGate.allowsBlur()
+        let blurAllowed = gradient == nil && settings.blur > 0.01 && AyuGramBackdropGate.allowsBlur()
         blurView.isHidden = !blurAllowed
         blurView.effect = blurAllowed ? UIBlurEffect(style: .regular) : nil
         blurView.alpha = blurAllowed ? CGFloat(settings.blur) : 0.0
         dimView.backgroundColor = overlayColor.withAlphaComponent(CGFloat(settings.dim))
         applyRowTint(settings)
         updatePlayback()
-        visibilityChanged?(nextURL != nil)
+        visibilityChanged?(nextURL != nil || gradient != nil)
+    }
+    private func applyGradient(_ gradient: AyuGramChatListGradient?) {
+        if appliedGradient == gradient {
+            return
+        }
+        appliedGradient = gradient
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        gradientLayer.removeAnimation(forKey: "ayuGradient")
+        gradientAnimating = false
+        if let gradient {
+            gradientLayer.colors = gradient.colors.map { UIColor(rgb: $0).cgColor }
+            let radians = gradient.angle * .pi / 180.0
+            let dx = CGFloat(sin(radians)) * 0.5
+            let dy = CGFloat(-cos(radians)) * 0.5
+            gradientLayer.startPoint = CGPoint(x: 0.5 - dx, y: 0.5 - dy)
+            gradientLayer.endPoint = CGPoint(x: 0.5 + dx, y: 0.5 + dy)
+            gradientLayer.isHidden = false
+        } else {
+            gradientLayer.colors = nil
+            gradientLayer.isHidden = true
+        }
+        CATransaction.commit()
+    }
+    private func updateGradientAnimation() {
+        guard let gradient = appliedGradient else {
+            return
+        }
+        let shouldAnimate = gradient.animated && window != nil && !isHidden && UIApplication.shared.applicationState == .active && !UIAccessibility.isReduceMotionEnabled && AyuGramBackdropGate.allowsDecorativeMotion()
+        if shouldAnimate == gradientAnimating {
+            return
+        }
+        gradientAnimating = shouldAnimate
+        if shouldAnimate {
+            let colors = gradient.colors.map { UIColor(rgb: $0).cgColor }
+            var shifted = colors
+            shifted.append(shifted.removeFirst())
+            let animation = CABasicAnimation(keyPath: "colors")
+            animation.fromValue = colors
+            animation.toValue = shifted
+            animation.duration = 6.0
+            animation.autoreverses = true
+            animation.repeatCount = .infinity
+            animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            gradientLayer.add(animation, forKey: "ayuGradient")
+        } else {
+            gradientLayer.removeAnimation(forKey: "ayuGradient")
+        }
     }
     private func applyRowTint(_ settings: AyuGramAppearanceSettings) {
         rowTintView.backgroundColor = rowTint?.withAlphaComponent(CGFloat(settings.rowOpacity))
@@ -165,7 +220,8 @@ public final class AyuGramBackdropView: UIView {
             videoLayer.isHidden = !settings.isVideo || !playing || !videoReady
             CATransaction.commit()
         }
-        imageView.isHidden = settings.isVideo && playing && videoReady
+        imageView.isHidden = appliedGradient != nil || (settings.isVideo && playing && videoReady)
+        updateGradientAnimation()
     }
     public override func didMoveToWindow() { super.didMoveToWindow(); updatePlayback() }
     private var parallaxApplied = false
@@ -197,6 +253,10 @@ public final class AyuGramBackdropView: UIView {
         imageView.frame = parallaxApplied ? bounds.insetBy(dx: -24.0, dy: -24.0) : bounds
         blurView.frame = bounds
         dimView.frame = bounds
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        gradientLayer.frame = bounds
+        CATransaction.commit()
         rowTintView.frame = bounds
         CATransaction.begin()
         CATransaction.setDisableActions(true)

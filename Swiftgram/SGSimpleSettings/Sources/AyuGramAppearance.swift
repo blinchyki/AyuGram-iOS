@@ -11,6 +11,37 @@ public struct AyuGramWallpaperAppearanceSettings: Codable, Equatable {
     public var animateVideo: Bool
 }
 
+public struct AyuGramChatListGradient: Codable, Equatable {
+    public var name: String?
+    public var colors: [UInt32]
+    public var angle: Double
+    public var animated: Bool
+
+    public init(name: String? = nil, colors: [UInt32], angle: Double = 135.0, animated: Bool = false) {
+        self.name = name
+        self.colors = colors
+        self.angle = angle
+        self.animated = animated
+    }
+
+    public var isValid: Bool {
+        return self.colors.count >= 2
+    }
+
+    public static let maxColors = 4
+
+    public static let presets: [AyuGramChatListGradient] = [
+        AyuGramChatListGradient(name: "Sunset", colors: [0xFF5F6D, 0xFFC371], angle: 135.0),
+        AyuGramChatListGradient(name: "Ocean", colors: [0x2193B0, 0x6DD5ED], angle: 160.0),
+        AyuGramChatListGradient(name: "Aurora", colors: [0x00C9A7, 0x845EC2, 0x0B1E3F], angle: 180.0),
+        AyuGramChatListGradient(name: "Neon", colors: [0xF72585, 0x7209B7, 0x3A0CA3, 0x4361EE], angle: 135.0),
+        AyuGramChatListGradient(name: "Mint", colors: [0x43E97B, 0x38F9D7], angle: 120.0),
+        AyuGramChatListGradient(name: "Night", colors: [0x0F2027, 0x203A43, 0x2C5364], angle: 180.0),
+        AyuGramChatListGradient(name: "Peach", colors: [0xFFDDE1, 0xEE9CA7], angle: 150.0),
+        AyuGramChatListGradient(name: "Ember", colors: [0x200122, 0x6F0000], angle: 200.0)
+    ]
+}
+
 public struct AyuGramAppearanceSettings: Codable, Equatable {
     public var wallpaper: AyuGramWallpaperAppearanceSettings?
     public var fileName: String?
@@ -34,7 +65,17 @@ public struct AyuGramAppearanceSettings: Codable, Equatable {
     public var parallax: Bool? = nil
     public var newYear: Bool? = nil
     public var newYearAuto: Bool? = nil
+    public var gradient: AyuGramChatListGradient? = nil
+    public var gradientEnabled: Bool? = nil
+    public var savedGradients: [AyuGramChatListGradient]? = nil
     public init() {}
+
+    public var activeGradient: AyuGramChatListGradient? {
+        guard self.gradientEnabled == true, let gradient = self.gradient, gradient.isValid else {
+            return nil
+        }
+        return gradient
+    }
 }
 
 public struct AyuGramEffectsState: Equatable {
@@ -182,7 +223,7 @@ public final class AyuGramAppearance {
     public var effects: AyuGramEffectsState { settings.effects }
     public var showsChatList: Bool {
         let value = effectiveSettings(for: .chatList)
-        return value.chatList && mediaURL(fileName: value.fileName) != nil
+        return value.chatList && (value.activeGradient != nil || mediaURL(fileName: value.fileName) != nil)
     }
     public var showsConversations: Bool {
         let value = effectiveSettings(for: .conversation)
@@ -204,7 +245,13 @@ public final class AyuGramAppearance {
         let target = directory.appendingPathComponent(name)
         try FileManager.default.copyItem(at: url, to: target)
         let old = mediaURL(for: scope)
-        updateForScope(scope) { $0.fileName = name; $0.isVideo = isVideo }
+        updateForScope(scope) { settings in
+            settings.fileName = name
+            settings.isVideo = isVideo
+            if scope == .chatList {
+                settings.gradientEnabled = false
+            }
+        }
         if let old, old != mediaURL(for: scope == .chatList ? .conversation : .chatList) { try? FileManager.default.removeItem(at: old) }
     }
     public func reset(scope: AyuGramAppearanceScope = .chatList) {
@@ -230,6 +277,7 @@ public final class AyuGramAppearance {
                 settings.parallax = previous.parallax
                 settings.newYear = previous.newYear
                 settings.newYearAuto = previous.newYearAuto
+                settings.savedGradients = previous.savedGradients
             } else {
                 settings.wallpaper = AyuGramWallpaperAppearanceSettings(followsChatList: false, fileName: nil, isVideo: false, dim: 0.6, blur: 0.2, animateVideo: true)
                 settings.conversations = true
