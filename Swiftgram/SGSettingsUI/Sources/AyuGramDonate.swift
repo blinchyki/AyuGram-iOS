@@ -24,25 +24,39 @@ private let ayuGramDonateWallet = "UQCvj3aWiCCzawOO5OeRM9C3Ts5n4hc1tep1ZZ7aBYG33
 
 private func ayuGramDonateMethods(locale: String, badge: Bool, payment: AyuGramBadgePayment?) -> [AyuGramDonateMethod] {
     if badge {
+        var methods: [AyuGramDonateMethod] = []
+
         let bot: AyuGramDonateMethod
         if let payment, !payment.cryptoBot.isEmpty {
             bot = AyuGramDonateMethod(title: "Crypto Bot", subtitle: i18n("Ayu.SupporterBotAuto", locale), payload: payment.cryptoBot, openUrl: payment.cryptoBot, copyText: payment.cryptoBot, iconName: "AyuDonateCryptoBot", external: false)
         } else {
             bot = AyuGramDonateMethod(title: "Crypto Bot", subtitle: i18n("Ayu.DonateBotInfo", locale), payload: "https://t.me/send?start=IVIFp5xQTKS4", openUrl: "https://t.me/send?start=IVIFp5xQTKS4", copyText: "https://t.me/send?start=IVIFp5xQTKS4", iconName: "AyuDonateCryptoBot", external: false)
         }
+        methods.append(bot)
+
         let wallet: AyuGramDonateMethod
         if let payment, payment.hasTon {
             wallet = AyuGramDonateMethod(title: i18n("Ayu.DonateWallet", locale), subtitle: i18n("Ayu.SupporterTonAuto", locale, payment.tonAmount, payment.tonComment), payload: payment.tonURL, openUrl: payment.tonOpen, copyText: payment.tonAddress, iconName: nil, external: true)
         } else {
             wallet = AyuGramDonateMethod(title: i18n("Ayu.DonateWallet", locale), subtitle: i18n("Ayu.DonateWalletInfo", locale), payload: "ton://transfer/" + ayuGramDonateWallet, openUrl: "https://app.tonkeeper.com/transfer/" + ayuGramDonateWallet, copyText: ayuGramDonateWallet, iconName: nil, external: true)
         }
+        methods.append(wallet)
+
         let rocket: AyuGramDonateMethod
         if let payment, !payment.xRocket.isEmpty {
             rocket = AyuGramDonateMethod(title: "xRocket", subtitle: i18n("Ayu.SupporterBotAuto", locale), payload: payment.xRocket, openUrl: payment.xRocket, copyText: payment.xRocket, iconName: "AyuDonateRocket", external: false)
         } else {
             rocket = AyuGramDonateMethod(title: "xRocket", subtitle: i18n(payment == nil ? "Ayu.DonateBotInfo" : "Ayu.SupporterRocketManual", locale), payload: "https://t.me/xrocket?start=inv_IzkwFJGQGeuaXZu", openUrl: "https://t.me/xrocket?start=inv_IzkwFJGQGeuaXZu", copyText: "https://t.me/xrocket?start=inv_IzkwFJGQGeuaXZu", iconName: "AyuDonateRocket", external: false)
         }
-        return [bot, wallet, rocket]
+        methods.append(rocket)
+
+        // PayPal support
+        if let payment, payment.hasPaypal {
+            let paypal = AyuGramDonateMethod(title: "PayPal", subtitle: i18n("Ayu.SupporterPayPal", locale), payload: payment.paypal, openUrl: payment.paypal, copyText: payment.paypal, iconName: "AyuDonatePayPal", external: true)
+            methods.append(paypal)
+        }
+
+        return methods
     }
     return [
         AyuGramDonateMethod(title: "Crypto Bot", subtitle: i18n("Ayu.DonateBotInfo", locale), payload: "https://t.me/send?start=IVM3XypxxOuG", openUrl: "https://t.me/send?start=IVM3XypxxOuG", copyText: "https://t.me/send?start=IVM3XypxxOuG", iconName: "AyuDonateCryptoBot", external: false),

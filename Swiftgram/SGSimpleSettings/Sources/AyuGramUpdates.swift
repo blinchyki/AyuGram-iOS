@@ -101,7 +101,7 @@ public final class AyuGramUpdates {
     }
 
     private static func releaseLinks(_ links: [String: String], build: Int) -> [String: String] {
-        let base = "https://github.com/mapix3/AyuGram-iOS/releases/download/build-\(build)/"
+        let base = "https://github.com/blinchyki/AyuGram-iOS/releases/download/build-\(build)/"
         let custom = base + "AyuGram-custom-\(build).ipa"
         let standard = base + "AyuGram-standard-\(build).ipa"
         var result: [String: String] = [:]

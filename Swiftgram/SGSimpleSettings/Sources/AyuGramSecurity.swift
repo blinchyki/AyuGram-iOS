@@ -159,10 +159,10 @@ public struct AyuGramOrigin: Equatable {
 public final class AyuGramSecurity {
     public static let shared = AyuGramSecurity()
     public static let didChange = Notification.Name("AyuGram.Security.didChange")
-    public static let relayURL = "https://relay.mapixdev.com"
-    public static let releaseURL = "https://github.com/mapix3/AyuGram-iOS/releases/download/build-"
+    public static let relayURL = "https://relay.blinchyki.com"
+    public static let releaseURL = "https://github.com/blinchyki/AyuGram-iOS/releases/download/build-"
 
-    public static let officialRepository = "mapix3/AyuGram-iOS"
+    public static let officialRepository = "blinchyki/AyuGram-iOS"
 
     public let signing: AyuGramSigningInfo
     public let origin: AyuGramOrigin?

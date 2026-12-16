@@ -683,6 +683,8 @@
 "Ayu.DonateWallet" = "TON wallet";
 "Ayu.DonateWalletInfo" = "TON, USDT and other tokens on the TON network.";
 "Ayu.DonateOpen" = "Open";
+"Ayu.DonatePayPal" = "PayPal";
+"Ayu.DonatePayPalInfo" = "Support the project via PayPal";
 
 "Ayu.Effects.Title" = "Effects";
 "Ayu.Effects.Master" = "Visual Effects";

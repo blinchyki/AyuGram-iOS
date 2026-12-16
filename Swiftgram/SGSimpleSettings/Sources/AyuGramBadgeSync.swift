@@ -9,9 +9,14 @@ public struct AyuGramBadgePayment: Equatable {
     public var tonComment: String
     public var tonURL: String
     public var tonOpen: String
+    public var paypal: String
 
     public var hasTon: Bool {
         return !self.tonAddress.isEmpty && !self.tonAmount.isEmpty && !self.tonURL.isEmpty
+    }
+
+    public var hasPaypal: Bool {
+        return !self.paypal.isEmpty
     }
 }
 
@@ -185,7 +190,7 @@ public final class AyuGramBadgeSync {
         guard let pay = object["pay"] as? [String: Any] else {
             return nil
         }
-        var payment = AyuGramBadgePayment(cryptoBot: self.link(pay["cryptobot"], schemes: ["https://t.me/"]), xRocket: self.link(pay["xrocket"], schemes: ["https://t.me/"]), tonAddress: "", tonAmount: "", tonComment: code, tonURL: "", tonOpen: "")
+        var payment = AyuGramBadgePayment(cryptoBot: self.link(pay["cryptobot"], schemes: ["https://t.me/"]), xRocket: self.link(pay["xrocket"], schemes: ["https://t.me/"]), tonAddress: "", tonAmount: "", tonComment: code, tonURL: "", tonOpen: "", paypal: "")
         if let ton = pay["ton"] as? [String: Any], let address = ton["address"] as? String, address.count == 48, let amount = ton["amount"] as? String, amount.count <= 16, amount.allSatisfy({ $0.isNumber || $0 == "." }) {
             payment.tonAddress = address
             payment.tonAmount = amount
@@ -194,6 +199,9 @@ public final class AyuGramBadgeSync {
             if payment.tonOpen.isEmpty {
                 payment.tonOpen = payment.tonURL
             }
+        }
+        if let paypal = pay["paypal"] as? String, paypal.hasPrefix("https://") {
+            payment.paypal = paypal
         }
         return payment
     }

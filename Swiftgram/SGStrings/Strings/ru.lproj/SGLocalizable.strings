@@ -678,6 +678,8 @@
 "Ayu.DonateWallet" = "TON-кошелёк";
 "Ayu.DonateWalletInfo" = "TON, USDT и другие токены в сети TON.";
 "Ayu.DonateOpen" = "Открыть";
+"Ayu.DonatePayPal" = "PayPal";
+"Ayu.DonatePayPalInfo" = "Поддержать проект через PayPal";
 
 "Ayu.Effects.Title" = "Эффекты";
 "Ayu.Effects.Master" = "Визуальные эффекты";
