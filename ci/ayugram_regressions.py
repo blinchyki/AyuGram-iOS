@@ -15,6 +15,7 @@ def check(root):
         (settings / 'AyuGramPluginPolicy.swift', 'Tests/AyuPythonRegression/Permissions.swift'),
         (settings / 'AyuGramCustomIconStorage.swift', 'ci/tests/AyuCustomIconStorageTests.swift'),
         (root / 'submodules/TelegramCore/Sources/Account/AyuGramSessionDiagnostics.swift', 'Tests/AyuPrivacyRegression/Diagnostics.swift'),
+        (root / 'Swiftgram/SGSimpleSettings/Sources/AyuGramBioNowPlaying.swift', 'Tests/AyuProfileRegression/BioNowPlaying.swift'),
     ]
     if sys.platform == 'darwin':
         suites.append((root / 'Swiftgram/SGSimpleSettings/Sources/AyuGramHiddenChats.swift', 'Tests/AyuPrivacyRegression/HiddenChats.swift'))

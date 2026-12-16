@@ -216,6 +216,7 @@ private enum AyuProfileExtrasAction: Equatable {
     case removeListBackground
     case layoutPresets
     case resetStyle
+    case bioNowPlaying
 }
 
 private enum AyuProfileExtrasSlider: Equatable {
@@ -988,6 +989,7 @@ private func ayuProfileExtrasEntries(data: PresentationData, model: AyuProfileEx
     entries.append(.footer(id: 613, section: .bubbles, text: fullEditing ? s("Ayu.ProfileExtras.BubblesInfo") : s("Ayu.ProfileExtras.BubblesInfoStandard")))
     entries.append(.header(id: 615, section: .nowPlaying, text: s("Ayu.ProfileExtras.NowPlayingSection")))
     entries.append(.toggle(id: 616, section: .nowPlaying, key: .nowPlaying, symbol: "music.note", title: s("Ayu.ProfileExtras.NowPlaying"), value: AyuGramSettings.shared.extra.profileNowPlaying, enabled: true))
+    entries.append(.action(id: 618, section: .nowPlaying, key: .bioNowPlaying, symbol: "text.quote", title: s("Ayu.BioNowPlaying.Title"), enabled: true))
     entries.append(.footer(id: 617, section: .nowPlaying, text: s("Ayu.ProfileExtras.NowPlayingInfo")))
 
     if fullEditing {
@@ -1678,6 +1680,8 @@ public func ayuGramProfileExtrasController(context: AccountContext) -> ViewContr
         case .resetStyle:
             model.style = AyuGramProfileDesigner.resetStyle(model.style)
             changed()
+        case .bioNowPlaying:
+            pushControllerImpl?(ayuGramBioNowPlayingController(context: context))
         case .removeListBackground:
             confirm(text: i18n("Ayu.ProfileStyle.ListRemoveConfirm", locale), action: i18n("Ayu.ProfileStyle.ListRemove", locale), perform: {
                 model.busy = true

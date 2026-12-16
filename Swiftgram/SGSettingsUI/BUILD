@@ -34,6 +34,7 @@ swift_library(
         "//submodules/TelegramPresentationData:TelegramPresentationData",
         "//submodules/TelegramUIPreferences:TelegramUIPreferences",
         "//submodules/ItemListUI:ItemListUI",
+        "//submodules/TextFormat:TextFormat",
         "//submodules/AvatarNode:AvatarNode",
         "//submodules/Media/ConvertOpusToAAC:ConvertOpusToAAC",
         "//submodules/PresentationDataUtils:PresentationDataUtils",
