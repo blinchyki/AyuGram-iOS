@@ -183,8 +183,9 @@
 "Settings.Translation.Backend.default" = "Telegram";
 /* Do not translate */
 "Settings.Translation.Backend.gtranslate" = "GTranslate";
-"Settings.Translation.Backend.system" = "System";
+"Settings.Translation.Backend.system" = "On device (iOS)";
 "Settings.Translation.Backend.Notice" = "Swiftgram will fallback to %@ if selected translation service is not available.";
+"Settings.Translation.Backend.System.Notice" = "Messages are translated right on your iPhone with Apple Translate, nothing is sent to servers. The first time, iOS may ask to download the language.";
 
 "Settings.Transcription.Header" = "VOICE-TO-TEXT";
 "Settings.Transcription.Backend" = "Service";
