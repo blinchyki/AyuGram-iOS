@@ -362,7 +362,7 @@ private final class AyuGramObserverBox: NSObject {
     }
 }
 
-final class AyuGramAppearanceMediaPicker: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+private final class AyuGramAppearanceMediaPicker: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
     private let context: AccountContext
     private let scope: AyuGramAppearanceScope
     weak var controller: UIViewController?
@@ -439,5 +439,26 @@ extension AyuGramAppearanceMediaPicker: PHPickerViewControllerDelegate {
                 self?.showImportError()
             }
         }
+    }
+}
+
+final class AyuGramAppearanceMediaChooser {
+    private let picker: AyuGramAppearanceMediaPicker
+
+    init(context: AccountContext, scope: AyuGramAppearanceScope) {
+        self.picker = AyuGramAppearanceMediaPicker(context: context, scope: scope)
+    }
+
+    var controller: UIViewController? {
+        get {
+            return self.picker.controller
+        }
+        set {
+            self.picker.controller = newValue
+        }
+    }
+
+    func choose(video: Bool) {
+        self.picker.choose(video: video)
     }
 }

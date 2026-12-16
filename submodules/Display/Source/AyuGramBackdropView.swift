@@ -131,7 +131,7 @@ public final class AyuGramBackdropView: UIView {
         gradientLayer.removeAnimation(forKey: "ayuGradient")
         gradientAnimating = false
         if let gradient {
-            gradientLayer.colors = gradient.colors.map { UIColor(rgb: $0).cgColor }
+            gradientLayer.colors = gradient.colors.map(ayuGradientColor)
             let radians = gradient.angle * .pi / 180.0
             let dx = CGFloat(sin(radians)) * 0.5
             let dy = CGFloat(-cos(radians)) * 0.5
@@ -154,7 +154,7 @@ public final class AyuGramBackdropView: UIView {
         }
         gradientAnimating = shouldAnimate
         if shouldAnimate {
-            let colors = gradient.colors.map { UIColor(rgb: $0).cgColor }
+            let colors = gradient.colors.map(ayuGradientColor)
             var shifted = colors
             shifted.append(shifted.removeFirst())
             let animation = CABasicAnimation(keyPath: "colors")
@@ -272,4 +272,11 @@ public final class AyuGramBackdropView: UIView {
         }
         CATransaction.commit()
     }
+}
+
+private func ayuGradientColor(_ value: UInt32) -> CGColor {
+    let red = CGFloat((value >> 16) & 0xff) / 255.0
+    let green = CGFloat((value >> 8) & 0xff) / 255.0
+    let blue = CGFloat(value & 0xff) / 255.0
+    return UIColor(red: red, green: green, blue: blue, alpha: 1.0).cgColor
 }

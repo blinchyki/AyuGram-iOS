@@ -140,7 +140,7 @@ private func ayuRandomGradientColor() -> UInt32 {
 }
 
 public func ayuGramChatListLookController(context: AccountContext) -> ViewController {
-    let mediaPicker = AyuGramAppearanceMediaPicker(context: context, scope: .chatList)
+    let mediaPicker = AyuGramAppearanceMediaChooser(context: context, scope: .chatList)
     var presentNative: ((UIViewController) -> Void)?
     var colorPickerDelegate: NSObject?
     let changes = Signal<Int, NoError> { subscriber in
@@ -160,7 +160,7 @@ public func ayuGramChatListLookController(context: AccountContext) -> ViewContro
                 if value {
                     settings.chatList = true
                     if settings.dim > 0.3 {
-                        settings.dim = 0.15
+                        settings.dim = 0.2
                     }
                 }
                 settings.gradientEnabled = value
@@ -359,7 +359,7 @@ public func ayuGramChatListLookController(context: AccountContext) -> ViewContro
         }
         entries += [
             .header(id: 105, section: .dim, text: i18n("Ayu.BackgroundDimming", locale), badge: nil),
-            .rangedPercentageSlider(id: 106, section: .dim, settingName: .dim, value: Int32((settings.dim * 100).rounded()), minimum: gradientOn ? 0 : 20, maximum: 90)
+            .rangedPercentageSlider(id: 106, section: .dim, settingName: .dim, value: Int32((settings.dim * 100).rounded()), minimum: 20, maximum: 90)
         ]
         if !gradientOn {
             entries += [
