@@ -11,7 +11,7 @@ import PromptUI
 import SGSimpleSettings
 import SGStrings
 
-private func ayuHiddenToast(context: AccountContext, text: String, undoText: String?, present: @escaping (ViewController) -> Void, undo: (() -> Void)? = nil) {
+func ayuHiddenToast(context: AccountContext, text: String, undoText: String?, present: @escaping (ViewController) -> Void, undo: (() -> Void)? = nil) {
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: undoText == nil ? nil : 8.0, customUndoText: undoText), elevatedLayout: false, action: { action in
         if case .undo = action {
@@ -34,6 +34,20 @@ private func ayuApplyHide(context: AccountContext, peerId: EnginePeer.Id, under 
 }
 
 func ayuGramHideChat(context: AccountContext, peerId: EnginePeer.Id, wasMuted: Bool, present: @escaping (ViewController) -> Void) {
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    let locale = presentationData.strings.baseLanguageCode
+    present(textAlertController(context: context, title: i18n("Ayu.Hidden.Hide", locale), text: i18n("Ayu.Vault.Choose", locale), actions: [
+        TextAlertAction(type: .defaultAction, title: i18n("Ayu.Vault.HideUnder", locale, ayuGramVaultBiometryName(locale: locale)), action: {
+            ayuGramHideChatInVault(context: context, peerId: peerId, wasMuted: wasMuted, present: present)
+        }),
+        TextAlertAction(type: .genericAction, title: i18n("Ayu.Vault.HideUnderPhrase", locale), action: {
+            ayuGramHideChatUnderPhrase(context: context, peerId: peerId, wasMuted: wasMuted, present: present)
+        }),
+        TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {})
+    ], actionLayout: .vertical))
+}
+
+private func ayuGramHideChatUnderPhrase(context: AccountContext, peerId: EnginePeer.Id, wasMuted: Bool, present: @escaping (ViewController) -> Void) {
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     let locale = presentationData.strings.baseLanguageCode
     let phrases = AyuGramHiddenChats.shared.phrases

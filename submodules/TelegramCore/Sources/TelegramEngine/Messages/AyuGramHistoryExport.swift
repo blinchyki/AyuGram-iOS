@@ -100,7 +100,7 @@ public extension TelegramEngine {
                 if let user = rendered.peer as? TelegramUser, user.botInfo != nil {
                     continue
                 }
-                if rendered.peer is TelegramSecretChat || rendered.peerId.namespace == Namespaces.Peer.SecretChat || AyuGramHiddenChats.shared.phraseId(for: rendered.peerId.toInt64()) != nil {
+                if rendered.peer is TelegramSecretChat || rendered.peerId.namespace == Namespaces.Peer.SecretChat || AyuGramHiddenChats.shared.isConcealed(rendered.peerId.toInt64()) {
                     continue
                 }
                 var found = 0

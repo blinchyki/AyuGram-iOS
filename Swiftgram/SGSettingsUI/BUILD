@@ -54,6 +54,7 @@ swift_library(
         "//submodules/TelegramUI/Components/Gifts/GiftItemComponent:GiftItemComponent",
         "//Swiftgram/AyuGramProfileExtras:AyuGramProfileExtras",
         "//Swiftgram/AyuSpotify:AyuSpotify",
+        "//submodules/ChatListUI:ChatListUI",
     ],
     visibility = [
         "//visibility:public",

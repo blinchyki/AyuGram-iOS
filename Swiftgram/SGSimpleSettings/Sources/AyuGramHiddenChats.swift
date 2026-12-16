@@ -27,6 +27,7 @@ public final class AyuGramHiddenChats {
     private struct Storage: Codable {
         var phrases: [Phrase]
         var mutedBefore: [String: Bool]
+        var vault: [Int64]?
     }
 
     private let key = "ayugram.hiddenchats.v1"
@@ -41,7 +42,7 @@ public final class AyuGramHiddenChats {
         if let data = defaults.data(forKey: self.key), let decoded = try? JSONDecoder().decode(Storage.self, from: data) {
             self.storage = decoded
         } else {
-            self.storage = Storage(phrases: [], mutedBefore: [:])
+            self.storage = Storage(phrases: [], mutedBefore: [:], vault: [])
         }
         self.hiddenCache = self.computeHidden()
         let _ = NotificationCenter.default.addObserver(forName: Notification.Name("UIApplicationDidEnterBackgroundNotification"), object: nil, queue: .main, using: { [weak self] _ in
@@ -54,6 +55,7 @@ public final class AyuGramHiddenChats {
         for phrase in self.storage.phrases where !self.revealed.contains(phrase.id) {
             result.formUnion(phrase.peers)
         }
+        result.formUnion(self.storage.vault ?? [])
         return result
     }
 
@@ -119,6 +121,55 @@ public final class AyuGramHiddenChats {
         self.lock.lock()
         defer { self.lock.unlock() }
         return self.storage.phrases.first(where: { $0.peers.contains(peerId) })?.id
+    }
+
+    public var vaultPeerIds: [Int64] {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        return self.storage.vault ?? []
+    }
+
+    public func isInVault(_ peerId: Int64) -> Bool {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        return (self.storage.vault ?? []).contains(peerId)
+    }
+
+    public func isConcealed(_ peerId: Int64) -> Bool {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        return (self.storage.vault ?? []).contains(peerId) || self.storage.phrases.contains(where: { $0.peers.contains(peerId) })
+    }
+
+    public func addToVault(peerId: Int64, wasMuted: Bool) -> Bool {
+        self.lock.lock()
+        var vault = self.storage.vault ?? []
+        guard !vault.contains(peerId), !self.storage.phrases.contains(where: { $0.peers.contains(peerId) }) else {
+            self.lock.unlock()
+            return false
+        }
+        vault.append(peerId)
+        self.storage.vault = vault
+        self.storage.mutedBefore["\(peerId)"] = wasMuted
+        self.commit(persist: true)
+        self.lock.unlock()
+        self.notify()
+        return true
+    }
+
+    public func removeFromVault(peerId: Int64) -> Bool? {
+        self.lock.lock()
+        guard var vault = self.storage.vault, let index = vault.firstIndex(of: peerId) else {
+            self.lock.unlock()
+            return nil
+        }
+        vault.remove(at: index)
+        self.storage.vault = vault
+        let wasMuted = self.storage.mutedBefore.removeValue(forKey: "\(peerId)")
+        self.commit(persist: true)
+        self.lock.unlock()
+        self.notify()
+        return wasMuted ?? true
     }
 
     public var phrases: [PhraseInfo] {
@@ -211,7 +262,8 @@ public final class AyuGramHiddenChats {
             target = self.matchLocked(AyuGramHiddenChats.normalize(text))
         }
         guard let phraseId = target, let index = self.storage.phrases.firstIndex(where: { $0.id == phraseId }),
-              !self.storage.phrases.contains(where: { $0.peers.contains(peerId) }) else {
+              !self.storage.phrases.contains(where: { $0.peers.contains(peerId) }),
+              !(self.storage.vault ?? []).contains(peerId) else {
             self.lock.unlock()
             return false
         }
