@@ -260,9 +260,6 @@ func profileMenuItemAppearance(_ item: ProfileMenuItem, strings: PresentationStr
         case .floatProfile:
             title = i18n("Ayu.FloatProfile", code)
             symbol = "person.crop.square.on.square.angled"
-        case .pipChat:
-            title = i18n("Ayu.PiP.Chat", code)
-            symbol = "pip.enter"
         case .peekOnline:
             title = i18n("Ayu.PeekOnline", code)
             symbol = "eye"

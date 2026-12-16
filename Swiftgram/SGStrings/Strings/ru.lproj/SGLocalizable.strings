@@ -1045,11 +1045,6 @@
 "Ayu.Market.Error.banned" = "Этот аккаунт заблокирован в AyuGram.";
 "Ayu.Market.Error.too_large" = "Заявка слишком большая.";
 "Ayu.FloatProfile" = "Открыть профиль в окне";
-"Ayu.PiP.Chat" = "Открыть в «картинке в картинке»";
-"Ayu.PiP.Unsupported" = "«Картинка в картинке» не поддерживается на этом устройстве.";
-"Ayu.PiP.Failed" = "Не удалось запустить «картинку в картинке».";
-"Ayu.PiP.Empty" = "Сообщений пока нет";
-"Ayu.PiP.New" = "новых: %@";
 "Ayu.DeepLink.Title" = "Ссылки на функции";
 "Ayu.DeepLink.DeletedChats" = "Удалённые чаты";
 "Ayu.DeepLink.Appearance" = "Оформление";

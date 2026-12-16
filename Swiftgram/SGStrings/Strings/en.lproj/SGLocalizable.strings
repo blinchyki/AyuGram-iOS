@@ -1050,11 +1050,6 @@
 "Ayu.Market.Error.banned" = "This account is blocked in AyuGram.";
 "Ayu.Market.Error.too_large" = "The submission is too large.";
 "Ayu.FloatProfile" = "Open profile in floating window";
-"Ayu.PiP.Chat" = "Open in Picture in Picture";
-"Ayu.PiP.Unsupported" = "Picture in Picture is not supported on this device.";
-"Ayu.PiP.Failed" = "Could not start Picture in Picture.";
-"Ayu.PiP.Empty" = "No messages yet";
-"Ayu.PiP.New" = "%@ new";
 "Ayu.DeepLink.Title" = "Links to features";
 "Ayu.DeepLink.DeletedChats" = "Deleted chats";
 "Ayu.DeepLink.Appearance" = "Appearance";
