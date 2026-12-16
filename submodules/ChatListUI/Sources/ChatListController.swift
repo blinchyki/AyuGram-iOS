@@ -7002,6 +7002,18 @@ public func presentChatListTabBarMenu(
                 let text = i18n(ghostEnabled ? "Ayu.GhostDisabledToast" : "Ayu.GhostEnabledToast", locale)
                 context.sharedContext.mainWindow?.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), elevatedLayout: true, animateInAsReplacement: false, action: { _ in return false }), on: .root)
             })))
+            if !AyuGramHiddenChats.shared.vaultPeerIds.isEmpty {
+                items.append(.action(ContextMenuActionItem(text: i18n("Ayu.Hidden.Title", locale), icon: { theme in
+                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Lock"), color: theme.contextMenu.primaryColor)
+                }, action: { _, f in
+                    f(.dismissWithoutContent)
+                    ayuGramOpenHiddenVault(context: context, push: { controller in
+                        (context.sharedContext.mainWindow?.viewController as? NavigationController)?.pushViewController(controller)
+                    }, present: { controller in
+                        context.sharedContext.mainWindow?.present(controller, on: .root)
+                    })
+                })))
+            }
             items.append(.separator)
         }
         items.append(.action(ContextMenuActionItem(text: hasFolders ? presentationData.strings.ChatList_EditFolders : presentationData.strings.ChatList_AddFolder, icon: { theme in

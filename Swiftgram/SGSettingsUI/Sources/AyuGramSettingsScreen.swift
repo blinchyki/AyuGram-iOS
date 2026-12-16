@@ -584,12 +584,15 @@ private func ayuHiddenSettingsToast(context: AccountContext, text: String, prese
     present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in return true }))
 }
 
-func ayuGramHiddenChatsMenu(context: AccountContext, present: @escaping (ViewController) -> Void) {
+func ayuGramHiddenChatsMenu(context: AccountContext, push: @escaping (ViewController) -> Void, present: @escaping (ViewController) -> Void) {
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     let locale = presentationData.strings.baseLanguageCode
     let hidden = AyuGramHiddenChats.shared
     var actions: [TextAlertAction] = []
-    actions.append(TextAlertAction(type: .defaultAction, title: i18n("Ayu.Hidden.AddPhrase", locale), action: {
+    actions.append(TextAlertAction(type: .defaultAction, title: i18n("Ayu.Vault.Open", locale, ayuGramSettingsVaultBiometryName(locale: locale)), action: {
+        ayuGramSettingsOpenHiddenVault(context: context, push: push, present: present)
+    }))
+    actions.append(TextAlertAction(type: .genericAction, title: i18n("Ayu.Hidden.AddPhrase", locale), action: {
         present(promptController(context: context, text: i18n("Ayu.Hidden.NewPhrase", locale), subtitle: i18n("Ayu.Hidden.NewPhraseInfo", locale), value: "", placeholder: i18n("Ayu.Hidden.PhrasePlaceholder", locale), characterLimit: 128, apply: { value in
             guard let value else {
                 return
@@ -693,7 +696,7 @@ private func ayuScreenOpenLink(context: AccountContext, link: AyuScreenLink, pus
             present(context.sharedContext.makeSGUpdateIOSController())
         }
     case .hiddenChats:
-        ayuGramHiddenChatsMenu(context: context, present: present)
+        ayuGramHiddenChatsMenu(context: context, push: push, present: present)
     case .spotify:
         ayuGramSpotifySettingsMenu(context: context, showPlayer: true, present: present)
     case .sensitiveContent:
