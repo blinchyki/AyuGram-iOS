@@ -27,8 +27,13 @@ public struct AyuGramVideoSettings: Codable, Equatable {
 
     public static let roundSides: [Int] = [480, 640]
     public static let roundFrameRates: [Int32] = [30, 60, 120]
-    public static let roundBitrateChoices: [Int32] = [0, 600, 800, 1000, 1200, 1400]
-    public static let roundBitrateLimit = 1_400_000
+<<<<<<< Updated upstream
+public static let roundBitrateChoices: [Int32] = [0, 2, 4, 6, 8, 10]
+    public static let roundBitrateLimit = 10_000_000
+=======
+    public static let roundBitrateChoices: [Int32] = [0, 2, 4, 6, 8, 10]
+>>>>>>> Stashed changes
+    public static let roundPresets: [String] = ["Auto", "720p", "1080p"]
 
     public var roundQualityIndex: Int32 {
         return max(0, min(Int32(AyuGramVideoSettings.roundSides.count - 1), self.roundQuality))
@@ -51,6 +56,15 @@ public struct AyuGramVideoSettings: Codable, Equatable {
 
     public var roundIsOverridden: Bool {
         return self.roundSide != 480 || self.roundFps > 30.0
+    }
+
+    public var roundPresetIndex: Int32 = 0
+    public var roundPreset: String {
+        return AyuGramVideoSettings.roundPresets[Int(roundPresetIndex)]
+    }
+
+    public var roundUse720pPreset: Bool {
+        return roundPreset == "720p" || (roundPreset == "Auto" && roundFps > 30.0)
     }
 
     public func roundBitrate(side: Int, fps: Double) -> Int {

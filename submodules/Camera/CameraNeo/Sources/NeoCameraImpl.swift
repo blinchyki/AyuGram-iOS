@@ -10,7 +10,7 @@ import Camera
 public enum AyuGramRoundVideoQuality {
     public static let standardSide: Int = 480
     public static let standardFrameRate: Double = 30.0
-    public static let maximumSide: Int = 640
+    public static let maximumSide: Int = 720
 
     public static var side: Int = 480 {
         didSet {
@@ -58,6 +58,11 @@ public enum AyuGramRoundVideoQuality {
 
     static var allowsDualCamera: Bool {
         return side <= 720 && requestedFrameRate <= standardFrameRate
+    }
+
+    static var allowsHighFrameRate: Bool {
+        // High frame rate (60/120fps) только для single-cam
+        return side <= 720 && requestedFrameRate > standardFrameRate
     }
 
     static var candidateFrameRates: [Double] {
@@ -188,8 +193,9 @@ func roundVideoCaptureFormat(
         } else {
             supportsMultiCam = false
         }
+        // Разрешаем wide front для high frame rate
         return RoundVideoCaptureFormatCandidate(
-            profile: RoundVideoCaptureProfile(width: dimensions.width, height: dimensions.height, position: device.position, allowsWideFront: frameRate > AyuGramRoundVideoQuality.standardFrameRate),
+            profile: RoundVideoCaptureProfile(width: dimensions.width, height: dimensions.height, position: device.position, allowsWideFront: frameRate > AyuGramRoundVideoQuality.standardFrameRate || AyuGramRoundVideoQuality.allowsHighFrameRate),
             isNV12: subtype == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange || subtype == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
             frameRateRanges: format.videoSupportedFrameRateRanges.map { $0.minFrameRate ... $0.maxFrameRate },
             supportsMultiCam: supportsMultiCam,
@@ -219,9 +225,11 @@ func roundVideoNegotiatedFrameRate(
     guard !devices.isEmpty else {
         return nil
     }
+    // Для high frame rate пропускаем проверку multi-cam требований
     for frameRate in candidates {
+        let requiresMultiCamForRate = requiresMultiCam && frameRate <= AyuGramRoundVideoQuality.standardFrameRate
         let supported = devices.allSatisfy { device in
-            return roundVideoCaptureFormat(for: device, requiresMultiCam: requiresMultiCam, mode: mode, frameRate: frameRate, outputSide: outputSide) != nil
+            return roundVideoCaptureFormat(for: device, requiresMultiCam: requiresMultiCamForRate, mode: mode, frameRate: frameRate, outputSide: outputSide) != nil
         }
         if supported {
             return frameRate

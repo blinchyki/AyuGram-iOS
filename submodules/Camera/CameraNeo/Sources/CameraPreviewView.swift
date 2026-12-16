@@ -12,8 +12,11 @@ final class CameraPreviewView: UIView, CameraSimplePreviewView {
         super.init(frame: frame)
 
         if roundVideo {
+            // Для кружков показываем только область записи (круг)
             self.videoPreviewLayer.videoGravity = .resizeAspectFill
             self.placeholderView.contentMode = .scaleAspectFill
+            self.layer.masksToBounds = true
+            self.layer.cornerRadius = frame.width / 2.0
         } else {
             self.videoPreviewLayer.videoGravity = main ? .resizeAspectFill : .resizeAspect
             self.placeholderView.contentMode = main ? .scaleAspectFill : .scaleAspectFit
@@ -41,6 +44,10 @@ final class CameraPreviewView: UIView, CameraSimplePreviewView {
         super.layoutSubviews()
         self.placeholderView.frame = self.bounds.insetBy(dx: -1.0, dy: -1.0)
         self.updateOrientation()
+        // Обновляем cornerRadius при изменении размера для roundVideo
+        if self.layer.cornerRadius > 0 {
+            self.layer.cornerRadius = self.bounds.width / 2.0
+        }
     }
 
     func updateOrientation() {

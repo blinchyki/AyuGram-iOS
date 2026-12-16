@@ -19,16 +19,18 @@ private enum AyuVideoToggle: Equatable {
 }
 
 private enum AyuVideoPicker: Equatable {
-    case roundQuality, roundFrameRate, roundBitrate, roundDesign
+    case roundQuality, roundFrameRate, roundBitrate, roundPreset
 }
 
 private final class AyuVideoArguments {
     let toggle: (AyuVideoToggle, Bool) -> Void
     let pick: (AyuVideoPicker) -> Void
+    let pickPreset: (AyuVideoPicker) -> Void
 
-    init(toggle: @escaping (AyuVideoToggle, Bool) -> Void, pick: @escaping (AyuVideoPicker) -> Void) {
+    init(toggle: @escaping (AyuVideoToggle, Bool) -> Void, pick: @escaping (AyuVideoPicker) -> Void, pickPreset: @escaping (AyuVideoPicker) -> Void) {
         self.toggle = toggle
         self.pick = pick
+        self.pickPreset = pickPreset
     }
 }
 
@@ -36,6 +38,7 @@ private enum AyuVideoEntry: ItemListNodeEntry {
     case header(id: Int, section: AyuVideoSection, text: String)
     case toggle(id: Int, section: AyuVideoSection, key: AyuVideoToggle, symbol: String, color: UIColor, title: String, subtitle: String?, value: Bool)
     case picker(id: Int, section: AyuVideoSection, key: AyuVideoPicker, symbol: String, color: UIColor, title: String, label: String)
+    case pickerPreset(id: Int, section: AyuVideoSection, key: AyuVideoPicker, symbol: String, color: UIColor, title: String, options: [String], selected: Int32)
     case footer(id: Int, section: AyuVideoSection, text: String)
 
     var section: ItemListSectionId {
@@ -45,6 +48,8 @@ private enum AyuVideoEntry: ItemListNodeEntry {
         case let .toggle(_, section, _, _, _, _, _, _):
             return section.rawValue
         case let .picker(_, section, _, _, _, _, _):
+            return section.rawValue
+        case let .pickerPreset(_, section, _, _, _, _, _, _):
             return section.rawValue
         }
     }
@@ -57,6 +62,8 @@ private enum AyuVideoEntry: ItemListNodeEntry {
             return id
         case let .picker(id, _, _, _, _, _, _):
             return id
+        case let .pickerPreset(id, _, _, _, _, _, _, _):
+            return id
         }
     }
 
@@ -68,6 +75,8 @@ private enum AyuVideoEntry: ItemListNodeEntry {
             return lid == rid && ltitle == rtitle && lsubtitle == rsubtitle && lvalue == rvalue
         case let (.picker(lid, _, _, _, _, ltitle, llabel), .picker(rid, _, _, _, _, rtitle, rlabel)):
             return lid == rid && ltitle == rtitle && llabel == rlabel
+        case let (.pickerPreset(lid, _, _, _, _, _, loptions, lselected), .pickerPreset(rid, _, _, _, _, _, roptions, rselected)):
+            return lid == rid && loptions == roptions && lselected == rselected
         default:
             return false
         }
@@ -89,6 +98,10 @@ private enum AyuVideoEntry: ItemListNodeEntry {
         case let .picker(_, _, key, symbol, color, title, label):
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: ayuGramRowIcon(symbol, color: color), title: title, label: label, sectionId: self.section, style: .blocks, action: {
                 arguments.pick(key)
+            })
+        case let .pickerPreset(_, _, key, symbol, color, title, options, selected):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: ayuGramRowIcon(symbol, color: color), title: title, label: options[Int(selected)], sectionId: self.section, style: .blocks, action: {
+                arguments.pickPreset(key)
             })
         case let .footer(_, _, text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
@@ -129,7 +142,9 @@ private func ayuVideoEntries(data: PresentationData, video: AyuGramVideoSettings
     entries.append(.picker(id: 15, section: .round, key: .roundDesign, symbol: "paintpalette.fill", color: AyuGramRowColor.pink, title: s("Ayu.RoundDesign.Title"), label: s("Ayu.RoundDesign.Row")))
     entries.append(.picker(id: 20, section: .round, key: .roundQuality, symbol: "circle.circle.fill", color: AyuGramRowColor.purple, title: s("Ayu.Video.RoundQuality"), label: ayuVideoQualityTitle(video.roundQualityIndex, locale: locale)))
     entries.append(.picker(id: 30, section: .round, key: .roundFrameRate, symbol: "speedometer", color: AyuGramRowColor.orange, title: s("Ayu.Video.RoundFrameRate"), label: ayuVideoFrameRateTitle(Int32(video.roundFps))))
-    entries.append(.picker(id: 32, section: .round, key: .roundBitrate, symbol: "gauge", color: AyuGramRowColor.red, title: s("Ayu.Video.RoundBitrate"), label: ayuVideoBitrateTitle(video.roundBitrateOverride == nil ? 0 : video.roundBitrateKbps, locale: locale)))
+<<<<<<< Updated upstream
+    entries.append(.picker(id: 32, section: .round, key: .roundBitrate, symbol: "gauge", color: AyuGramRowColor.red, title: s("Ayu.Video.RoundBitrate"), label: ayuVideoBitrateTitle(video.roundBitrateOverride == nil ? 0 : video.roundBitrateMbps, locale: locale)))
+    entries.append(.pickerPreset(id: 33, section: .round, key: .roundPreset, symbol: "video", color: AyuGramRowColor.teal, title: s("Ayu.Video.RoundPreset"), options: AyuGramVideoSettings.roundPresets, selected: video.roundPresetIndex))
     entries.append(.toggle(id: 34, section: .round, key: .roundHEVC, symbol: "cpu", color: AyuGramRowColor.indigo, title: s("Ayu.Video.RoundHEVC"), subtitle: s("Ayu.Video.RoundHEVCInfo"), value: video.roundHEVC))
     entries.append(.footer(id: 50, section: .round, text: s("Ayu.Video.RoundFooter")))
 
@@ -193,15 +208,49 @@ public func ayuGramVideoSettingsController(context: AccountContext) -> ViewContr
                 }))
             }
         case .roundBitrate:
-            let current: Int32 = video.roundBitrateOverride == nil ? 0 : video.roundBitrateKbps
+            let current: Int32 = video.roundBitrateOverride == nil ? 0 : video.roundBitrateMbps
             for value in AyuGramVideoSettings.roundBitrateChoices {
                 items.append(ActionSheetButtonItem(title: (value == current ? "✓ " : "") + ayuVideoBitrateTitle(value, locale: locale), color: .accent, action: { [weak sheet] in
                     sheet?.dismissAnimated()
-                    AyuGramSettings.shared.updateVideo { $0.roundBitrateKbps = value }
+                    AyuGramSettings.shared.updateVideo { $0.roundBitrateMbps = value }
                 }))
             }
-        case .roundDesign:
-            break
+        case .roundPreset:
+            for (index, preset) in AyuGramVideoSettings.roundPresets.enumerated() {
+                items.append(ActionSheetButtonItem(title: (Int32(index) == video.roundPresetIndex ? "✓ " : "") + preset, color: .accent, action: { [weak sheet] in
+                    sheet?.dismissAnimated()
+                    AyuGramSettings.shared.updateVideo { $0.roundPresetIndex = Int32(index) }
+                }))
+            }
+        }
+        sheet.setItemGroups([
+            ActionSheetItemGroup(items: items),
+            ActionSheetItemGroup(items: [ActionSheetButtonItem(title: data.strings.Common_Cancel, color: .accent, action: { [weak sheet] in sheet?.dismissAnimated() })])
+        ])
+        presentController?(sheet)
+    }, pickPreset: { key in
+        let data = context.sharedContext.currentPresentationData.with { $0 }
+        let video = AyuGramSettings.shared.video
+        let sheet = ActionSheetController(presentationData: data)
+        var items: [ActionSheetItem] = []
+        switch key {
+        case .roundPreset:
+            for (index, preset) in AyuGramVideoSettings.roundPresets.enumerated() {
+                items.append(ActionSheetButtonItem(title: (Int32(index) == video.roundPresetIndex ? "✓ " : "") + preset, color: .accent, action: { [weak sheet] in
+                    sheet?.dismissAnimated()
+                    AyuGramSettings.shared.updateVideo { $0.roundPresetIndex = Int32(index) }
+                }))
+            }
+<<<<<<< Updated upstream
+        }
+        sheet.setItemGroups([
+            ActionSheetItemGroup(items: items),
+            ActionSheetItemGroup(items: [ActionSheetButtonItem(title: data.strings.Common_Cancel, color: .accent, action: { [weak sheet] in sheet?.dismissAnimated() })])
+        ])
+        presentController?(sheet)
+    })
+=======
+>>>>>>> Stashed changes
         }
         sheet.setItemGroups([
             ActionSheetItemGroup(items: items),

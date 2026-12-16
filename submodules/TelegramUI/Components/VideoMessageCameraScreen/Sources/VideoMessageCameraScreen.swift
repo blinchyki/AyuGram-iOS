@@ -1256,10 +1256,11 @@ public class VideoMessageCameraScreen: ViewController {
             guard self.camera == nil else {
                 return
             }
-            
+
             let camera = self.cameraImpl.makeCamera(
                 configuration: Camera.Configuration(
-                    preset: .hd1920x1080,
+                    // Используем 720p пресет для 60/120fps для лучшей совместимости
+                    preset: AyuGramRoundVideoQuality.requestedFrameRate > 30.0 ? .hd1280x720 : .hd1920x1080,
                     position: self.cameraState.position,
                     isDualEnabled: self.cameraState.isDualCameraEnabled,
                     audio: true,

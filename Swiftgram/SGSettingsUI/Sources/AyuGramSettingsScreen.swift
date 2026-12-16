@@ -80,7 +80,11 @@ private enum AyuScreenToggle: Equatable {
 }
 
 private enum AyuScreenLink: Equatable {
+<<<<<<< Updated upstream
     case history, appearance, effects, update, checkUpdates, channel, developer, importChat, silentSending, sessionLog, buildInfo, reportScam, searchEngine, assistant, aiProvider, aiKey, aiModel, donate, aiLanguage, aiPersona, aiStyle, aiChatPrefix, aiTypingSpeed, larpStars, larpTon, plugins, supporter, video, profileExtras, deepLinks, hiddenChats, exportSettings, importSettings, ghostExceptions, sendingSettings, swiftgram, swiftgramPro, panels, readAllMessages, chatListLook
+=======
+    case history, appearance, update, checkUpdates, channel, importChat, silentSending, sessionLog, buildInfo, reportScam, searchEngine, assistant, aiProvider, aiKey, aiModel, donate, aiLanguage, aiPersona, aiStyle, larpStars, larpTon, plugins, supporter, video, profileExtras, deepLinks, hiddenChats
+>>>>>>> Stashed changes
     case page(AyuScreenPage)
     case profileDesigner
     case spotify
@@ -417,7 +421,6 @@ private func ayuScreenAllEntries(data: PresentationData, privacy: AyuGramPrivacy
 
     entries.append(.header(id: 700, section: .support, text: s("Ayu.SupportSection")))
     entries.append(.link(id: 710, section: .support, link: .channel, symbol: "paperplane.fill", tint: .blue, title: s("Ayu.SupportChannel"), label: ""))
-    entries.append(.link(id: 720, section: .support, link: .developer, symbol: "person.crop.circle.fill", tint: .purple, title: s("Ayu.SupportDeveloper"), label: ""))
     entries.append(.link(id: 730, section: .support, link: .sessionLog, symbol: "doc.text.fill", tint: .gray, title: s("Ayu.SessionLog"), label: ""))
     entries.append(.link(id: 732, section: .support, link: .exportSettings, symbol: "square.and.arrow.up.fill", tint: .green, title: s("Ayu.Settings.Export"), label: ""))
     entries.append(.link(id: 733, section: .support, link: .importSettings, symbol: "square.and.arrow.down.fill", tint: .orange, title: s("Ayu.Settings.Import"), label: ""))
@@ -768,8 +771,6 @@ private func ayuScreenOpenLink(context: AccountContext, link: AyuScreenLink, pus
         ayuGramOpenLink(context: context, url: AyuGramUpdates.channelURL)
     case .donate:
         push(ayuGramDonateController(context: context))
-    case .developer:
-        ayuGramOpenDeveloper(context: context)
     case .sessionLog:
         let data = context.sharedContext.currentPresentationData.with { $0 }
         let locale = data.strings.baseLanguageCode
@@ -1063,7 +1064,6 @@ private let ayuDeepTargets: [(String, AyuDeepTarget, String, Bool)] = [
     ("larpton", .link(.larpTon), "Ayu.LarpTon", false),
     ("buildinfo", .link(.buildInfo), "Ayu.BuildStatus", false),
     ("channel", .link(.channel), "Ayu.SupportChannel", false),
-    ("developer", .link(.developer), "Ayu.SupportDeveloper", false),
     ("sessionlog", .link(.sessionLog), "Ayu.SessionLog", false),
     ("exportsettings", .link(.exportSettings), "Ayu.Settings.Export", false),
     ("ghostexceptions", .link(.ghostExceptions), "Ayu.GhostExceptions.Title", false),
@@ -1085,7 +1085,7 @@ private let ayuDeepAliases: [String: String] = [
     "apikey": "aikey", "key": "aikey", "aiapikey": "aikey", "token": "aikey", "groqkey": "aikey", "gemini": "geminikey", "geminiapikey": "geminikey",
     "provider": "aiprovider", "model": "aimodel", "language": "ailanguage", "persona": "aipersona", "style": "aistyle", "search": "searchengine",
     "plugin": "plugins", "marketplaces": "marketplace", "store": "marketplace", "submit": "submitplugin", "assistantsettings": "assistant",
-    "deleted": "deletedchats", "effect": "effects", "profileextra": "profileextras", "support": "developer"
+    "deleted": "deletedchats", "effect": "effects", "profileextra": "profileextras"
 ]
 
 private let ayuDeepSettingsAliases: [String: String] = [

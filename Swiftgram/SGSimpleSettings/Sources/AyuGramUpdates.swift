@@ -23,9 +23,9 @@ public final class AyuGramUpdates {
 
     public static let shared = AyuGramUpdates()
     public static let didChange = Notification.Name("AyuGram.Updates.didChange")
-    public static let manifestURL = URL(string: "https://raw.githubusercontent.com/mapix3/AyuGram-iOS/standard/update.json")!
-    public static let channelURL = "https://t.me/ayugramiosupdates"
-    public static let developerId: Int64 = 1272887902
+    public static let manifestURL = URL(string: "https://raw.githubusercontent.com/blinchyki/ayugram-for-ios/main/update.json")!
+    public static let channelURL = "https://t.me/Ayugram_for_IOS10"
+    public static let developerId: Int64 = 0
     /// Id of the chat list notice that announces an update.
     public static let noticeId = "ayugram-update"
     /// Shows the update dialog; installed by the settings module once the app is ready.
