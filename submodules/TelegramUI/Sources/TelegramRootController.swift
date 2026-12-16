@@ -118,6 +118,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         
         super.init(mode: .automaticMasterDetail, theme: NavigationControllerTheme(presentationTheme: self.presentationData.theme))
         AyuGramNowPlayingPublisher.shared.attach(context: context)
+        AyuGramBioNowPlayingService.shared.attach(context: context)
         AyuGramFakeStatusSync.shared.attach(engine: context.engine, accountPeerId: context.account.peerId)
         
         self.presentationDataDisposable = (context.sharedContext.presentationData
