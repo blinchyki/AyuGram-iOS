@@ -5,7 +5,6 @@ public enum AyuProfileMenuCommand: Equatable {
     case exportChat
     case floatChat
     case floatProfile
-    case pipChat
     case peekOnline
     case plugin(index: Int, title: String)
 }
@@ -34,7 +33,6 @@ public func ayuProfileMenuEntries(_ facts: AyuProfileMenuFacts) -> [ProfileMenuE
     if !facts.isSecretChat {
         result.append(item(.floatChat))
         result.append(item(.floatProfile))
-        result.append(item(.pipChat))
     }
     if facts.isUser && !facts.isBot && !facts.isSelf {
         result.append(item(.peekOnline))

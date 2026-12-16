@@ -75,7 +75,7 @@ func ayuProfilePerformMenu(environment: ProfileActionEnvironment, command: AyuPr
         ayuGramExportChat(context: context, peerId: chatPeer.id, title: title, present: { controller in
             environment.present(controller, in: .window(.root))
         })
-    case .floatChat, .pipChat:
+    case .floatChat:
         var isGroup = false
         switch chatPeer {
         case let .channel(channel):
@@ -96,13 +96,7 @@ func ayuProfilePerformMenu(environment: ProfileActionEnvironment, command: AyuPr
             }
             context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(chatPeer), keepStack: .default))
         }
-        if case .pipChat = command {
-            ayuGramOpenChatPiP(context: context, peerId: chatPeer.id, title: peer.debugDisplayTitle, isGroup: isGroup, present: { text in
-                environment.toast(.info(title: nil, text: text, timeout: nil, customUndoText: nil))
-            }, openChat: openChat)
-        } else {
-            ayuGramOpenFloatingChat(context: context, peerId: chatPeer.id, title: peer.debugDisplayTitle, isGroup: isGroup, openChat: openChat)
-        }
+        ayuGramOpenFloatingChat(context: context, peerId: chatPeer.id, title: peer.debugDisplayTitle, isGroup: isGroup, openChat: openChat)
     case .floatProfile:
         let navigationController = environment.navigationController
         ayuGramOpenFloatingProfile(context: context, peer: peer, openFull: { [weak navigationController] in
