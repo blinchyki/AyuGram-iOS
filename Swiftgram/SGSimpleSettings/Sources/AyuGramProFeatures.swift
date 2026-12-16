@@ -343,12 +343,12 @@ public struct FolderCondition: Codable, Equatable {
         case equals, notEquals, contains, notContains, startsWith, endsWith, greaterThan, lessThan, inList, notInList
     }
     public let type: ConditionType
-    public let operator: Operator
+    public let `operator`: Operator
     public let value: String
 
-    public init(type: ConditionType, operator: Operator, value: String) {
+    public init(type: ConditionType, `operator`: Operator, value: String) {
         self.type = type
-        self.operator = `operator`
+        self.`operator` = `operator`
         self.value = value
     }
 }
