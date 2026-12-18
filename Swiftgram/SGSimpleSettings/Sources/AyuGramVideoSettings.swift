@@ -27,12 +27,8 @@ public struct AyuGramVideoSettings: Codable, Equatable {
 
     public static let roundSides: [Int] = [480, 640]
     public static let roundFrameRates: [Int32] = [30, 60, 120]
-<<<<<<< Updated upstream
-public static let roundBitrateChoices: [Int32] = [0, 2, 4, 6, 8, 10]
-    public static let roundBitrateLimit = 10_000_000
-=======
     public static let roundBitrateChoices: [Int32] = [0, 2, 4, 6, 8, 10]
->>>>>>> Stashed changes
+    public static let roundBitrateLimit = 10_000_000
     public static let roundPresets: [String] = ["Auto", "720p", "1080p"]
 
     public var roundQualityIndex: Int32 {
