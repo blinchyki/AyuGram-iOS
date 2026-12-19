@@ -752,6 +752,7 @@
 "Ayu.Video.RoundBitrateUnit" = "Мбит/с";
 "Ayu.Video.RoundHEVC" = "HEVC (H.265)";
 "Ayu.Video.RoundHEVCInfo" = "Чётче картинка при том же битрейте. Если телефон не умеет кодировать HEVC, используется H.264";
+"Ayu.Video.RoundPreset" = "Предустановка качества";
 "Ayu.Video.VideoSection" = "Видео";
 "Ayu.Video.BestQuality" = "Всегда лучшее качество";
 "Ayu.Video.BestQualityInfo" = "Видео отправляются в максимальном доступном качестве, до 1080p";

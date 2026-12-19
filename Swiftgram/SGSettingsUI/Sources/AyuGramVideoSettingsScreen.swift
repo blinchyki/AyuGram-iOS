@@ -19,7 +19,7 @@ private enum AyuVideoToggle: Equatable {
 }
 
 private enum AyuVideoPicker: Equatable {
-    case roundQuality, roundFrameRate, roundBitrate, roundPreset
+    case roundDesign, roundQuality, roundFrameRate, roundBitrate, roundPreset
 }
 
 private final class AyuVideoArguments {
@@ -142,7 +142,6 @@ private func ayuVideoEntries(data: PresentationData, video: AyuGramVideoSettings
     entries.append(.picker(id: 15, section: .round, key: .roundDesign, symbol: "paintpalette.fill", color: AyuGramRowColor.pink, title: s("Ayu.RoundDesign.Title"), label: s("Ayu.RoundDesign.Row")))
     entries.append(.picker(id: 20, section: .round, key: .roundQuality, symbol: "circle.circle.fill", color: AyuGramRowColor.purple, title: s("Ayu.Video.RoundQuality"), label: ayuVideoQualityTitle(video.roundQualityIndex, locale: locale)))
     entries.append(.picker(id: 30, section: .round, key: .roundFrameRate, symbol: "speedometer", color: AyuGramRowColor.orange, title: s("Ayu.Video.RoundFrameRate"), label: ayuVideoFrameRateTitle(Int32(video.roundFps))))
-<<<<<<< Updated upstream
     entries.append(.picker(id: 32, section: .round, key: .roundBitrate, symbol: "gauge", color: AyuGramRowColor.red, title: s("Ayu.Video.RoundBitrate"), label: ayuVideoBitrateTitle(video.roundBitrateOverride == nil ? 0 : video.roundBitrateMbps, locale: locale)))
     entries.append(.pickerPreset(id: 33, section: .round, key: .roundPreset, symbol: "video", color: AyuGramRowColor.teal, title: s("Ayu.Video.RoundPreset"), options: AyuGramVideoSettings.roundPresets, selected: video.roundPresetIndex))
     entries.append(.toggle(id: 34, section: .round, key: .roundHEVC, symbol: "cpu", color: AyuGramRowColor.indigo, title: s("Ayu.Video.RoundHEVC"), subtitle: s("Ayu.Video.RoundHEVCInfo"), value: video.roundHEVC))
@@ -153,7 +152,6 @@ private func ayuVideoEntries(data: PresentationData, video: AyuGramVideoSettings
     entries.append(.toggle(id: 120, section: .video, key: .highBitrate, symbol: "waveform.path.ecg", color: AyuGramRowColor.green, title: s("Ayu.Video.HighBitrate"), subtitle: s("Ayu.Video.HighBitrateInfo"), value: video.videoHighBitrate))
     entries.append(.footer(id: 130, section: .video, text: s("Ayu.Video.VideoFooter")))
     return entries
-}
 
 public func ayuGramVideoSettingsController(context: AccountContext) -> ViewController {
     var presentController: ((ViewController) -> Void)?
@@ -241,16 +239,6 @@ public func ayuGramVideoSettingsController(context: AccountContext) -> ViewContr
                     AyuGramSettings.shared.updateVideo { $0.roundPresetIndex = Int32(index) }
                 }))
             }
-<<<<<<< Updated upstream
-        }
-        sheet.setItemGroups([
-            ActionSheetItemGroup(items: items),
-            ActionSheetItemGroup(items: [ActionSheetButtonItem(title: data.strings.Common_Cancel, color: .accent, action: { [weak sheet] in sheet?.dismissAnimated() })])
-        ])
-        presentController?(sheet)
-    })
-=======
->>>>>>> Stashed changes
         }
         sheet.setItemGroups([
             ActionSheetItemGroup(items: items),

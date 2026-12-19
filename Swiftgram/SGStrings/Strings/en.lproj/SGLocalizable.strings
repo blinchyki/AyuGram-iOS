@@ -757,6 +757,7 @@
 "Ayu.Video.RoundBitrateUnit" = "Mbit/s";
 "Ayu.Video.RoundHEVC" = "HEVC (H.265)";
 "Ayu.Video.RoundHEVCInfo" = "Sharper picture at the same bitrate. If the phone cannot encode HEVC, H.264 is used";
+"Ayu.Video.RoundPreset" = "Quality preset";
 "Ayu.Video.VideoSection" = "Videos";
 "Ayu.Video.BestQuality" = "Always best quality";
 "Ayu.Video.BestQualityInfo" = "Videos are sent in the highest available quality, up to 1080p";

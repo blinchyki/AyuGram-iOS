@@ -921,6 +921,8 @@ private func ayuScreenOpenLink(context: AccountContext, link: AyuScreenLink, pus
         push(ayuGramVideoSettingsController(context: context))
     case .proFeatures:
         push(ayuGramProFeaturesScreen(context: context))
+    case .developer:
+        push(ayuGramDeveloperController(context: context))
     case .readAllMessages:
         let data = context.sharedContext.currentPresentationData.with { $0 }
         let locale = data.strings.baseLanguageCode
@@ -1337,6 +1339,11 @@ public func ayuGramDeepLinksController(context: AccountContext) -> ViewControlle
         controller?.present(next, in: .window(.root))
     }
     return controller
+}
+
+private func ayuGramDeveloperController(context: AccountContext) -> ViewController {
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    return textAlertController(context: context, title: i18n("Ayu.Pro.Developer", presentationData.strings.baseLanguageCode), text: i18n("Ayu.Pro.Developer.ComingSoon", presentationData.strings.baseLanguageCode), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
 }
 
 private func ayuPowerRuleMeta(_ rule: AyuGramPowerRule) -> (symbol: String, tint: AyuScreenTint, titleKey: String, infoKey: String) {

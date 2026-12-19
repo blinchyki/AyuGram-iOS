@@ -147,11 +147,11 @@ private func ayuProAllEntries(data: PresentationData, pro: AyuGramProFeatureFlag
 
     // Main page links
     let pageItems: [(AyuProPage, String, AyuScreenTint, String)] = [
-        (.privacy, "lock.shield.fill", .green, ""),
-        (.tools, "wrench.and.screwdriver.fill", .orange, ""),
-        (.sync, "icloud.and.arrow.up.fill", .blue, ""),
-        (.advanced, "gearshape.2.fill", .purple, ""),
-        (.developer, "hammer.fill", .gray, "")
+        (AyuProPage.privacy, "lock.shield.fill", AyuScreenTint.green, ""),
+        (AyuProPage.tools, "wrench.and.screwdriver.fill", AyuScreenTint.orange, ""),
+        (AyuProPage.sync, "icloud.and.arrow.up.fill", AyuScreenTint.blue, ""),
+        (AyuProPage.advanced, "gearshape.2.fill", AyuScreenTint.purple, ""),
+        (AyuProPage.developer, "hammer.fill", AyuScreenTint.gray, "")
     ]
     for (index, item) in pageItems.enumerated() {
         entries.append(.link(id: 10 + index, section: .doubleBottom, link: .page(item.0), symbol: item.1, tint: item.2, title: s(item.0.titleKey), label: item.3))
