@@ -11,7 +11,7 @@ import SGSimpleSettings
 import SGStrings
 
 private enum AyuProSection: Int32 {
-    case doubleBottom, spyMode, translate, voiceChanger, gravityUI, duckMode, antiDelete, chatLock, scheduler, themes, folders, scripts, ayuSync, passport, privacy, media, notifications, chatEnhancements, performance, developer
+    case doubleBottom, spyMode, translate, voiceChanger, gravityUI, duckMode, antiDelete, chatLock, scheduler, themes, folders, scripts, ayuSync, passport, privacy, advancedPrivacy, media, notifications, chatEnhancements, performance, developer
 }
 
 private enum AyuProToggle: Equatable {
@@ -112,9 +112,9 @@ private enum AyuProEntry: ItemListNodeEntry {
             let special: UIImage?
             switch link {
             case .themeDesigner:
-                special = ayuGramFittedRowImage(PresentationResourcesSettings.paintbrush)
+                special = ayuGramFittedRowImage(UIImage(systemName: "paintbrush.fill"))
             case .folderDesigner:
-                special = ayuGramFittedRowImage(PresentationResourcesSettings.folder)
+                special = ayuGramFittedRowImage(UIImage(systemName: "folder.fill"))
             case .scriptManager:
                 special = ayuGramFittedRowImage(PresentationResourcesSettings.settings)
             case .passportManager:

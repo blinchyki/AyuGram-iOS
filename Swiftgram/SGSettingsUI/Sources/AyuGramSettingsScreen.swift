@@ -102,7 +102,7 @@ public enum AyuScreenTint: Equatable {
         case .red: return AyuGramRowColor.red
         case .pink: return AyuGramRowColor.pink
         case .gray: return AyuGramRowColor.gray
-        case .yellow: return UIColor(red: 1.0, green: 0.8, blue: 0.0, alpha: 1.0)
+        case .yellow: return AyuGramRowColor.yellow
         }
     }
 }

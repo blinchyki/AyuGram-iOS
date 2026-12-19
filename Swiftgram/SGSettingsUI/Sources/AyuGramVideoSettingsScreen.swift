@@ -191,6 +191,8 @@ public func ayuGramVideoSettingsController(context: AccountContext) -> ViewContr
         let sheet = ActionSheetController(presentationData: data)
         var items: [ActionSheetItem] = []
         switch key {
+        case .roundDesign:
+            break
         case .roundQuality:
             for index in 0 ..< Int32(AyuGramVideoSettings.roundSides.count) {
                 items.append(ActionSheetButtonItem(title: (index == video.roundQualityIndex ? "✓ " : "") + ayuVideoQualityTitle(index, locale: locale), color: .accent, action: { [weak sheet] in

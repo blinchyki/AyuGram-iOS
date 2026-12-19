@@ -57,6 +57,7 @@ public enum AyuGramRowColor {
     static let red = UIColor(red: 1.0, green: 0.23, blue: 0.19, alpha: 1.0)
     static let pink = UIColor(red: 1.0, green: 0.18, blue: 0.33, alpha: 1.0)
     static let gray = UIColor(red: 0.56, green: 0.56, blue: 0.58, alpha: 1.0)
+    static let yellow = UIColor(red: 1.0, green: 0.76, blue: 0.03, alpha: 1.0)
 }
 
 /// Summary card at the top of the AyuGram screen: brand, Ghost Mode state
