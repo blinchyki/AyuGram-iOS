@@ -88,7 +88,7 @@ private enum AyuScreenLink: Equatable {
     case proFeatures
 }
 
-private enum AyuScreenTint: Equatable {
+public enum AyuScreenTint: Equatable {
     case purple, indigo, blue, teal, green, orange, red, pink, gray
 
     var color: UIColor {

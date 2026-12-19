@@ -47,7 +47,7 @@ func ayuGramRowImage(_ name: String) -> UIImage? {
     }
 }
 
-enum AyuGramRowColor {
+public enum AyuGramRowColor {
     static let purple = UIColor(red: 0.50, green: 0.30, blue: 0.95, alpha: 1.0)
     static let indigo = UIColor(red: 0.35, green: 0.34, blue: 0.84, alpha: 1.0)
     static let blue = UIColor(red: 0.0, green: 0.48, blue: 1.0, alpha: 1.0)
