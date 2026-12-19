@@ -239,6 +239,8 @@ public func ayuGramVideoSettingsController(context: AccountContext) -> ViewContr
                     AyuGramSettings.shared.updateVideo { $0.roundPresetIndex = Int32(index) }
                 }))
             }
+        case .roundDesign, .roundQuality, .roundFrameRate, .roundBitrate:
+            break
         }
         sheet.setItemGroups([
             ActionSheetItemGroup(items: items),

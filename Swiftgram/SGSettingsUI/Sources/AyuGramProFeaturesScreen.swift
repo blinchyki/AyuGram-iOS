@@ -116,7 +116,7 @@ private enum AyuProEntry: ItemListNodeEntry {
             case .folderDesigner:
                 special = ayuGramFittedRowImage(PresentationResourcesSettings.folder)
             case .scriptManager:
-                special = ayuGramFittedRowImage(PresentationResourcesSettings.script)
+                special = ayuGramFittedRowImage(PresentationResourcesSettings.settings)
             case .passportManager:
                 special = ayuGramFittedRowImage(PresentationResourcesSettings.passport)
             default:
@@ -189,7 +189,7 @@ private func ayuProAllEntries(data: PresentationData, pro: AyuGramProFeatureFlag
 
     // Duck Mode
     entries.append(.header(id: 600, section: .duckMode, text: s("Ayu.Pro.DuckMode")))
-    entries.append(.toggle(id: 610, section: .duckMode, key: .duckMode, symbol: "duck.fill", tint: .yellow, title: s("Ayu.Pro.DuckMode.Enable"), subtitle: s("Ayu.Pro.DuckMode.Info"), value: pro.duckModeEnabled, enabled: true))
+    entries.append(.toggle(id: 610, section: .duckMode, key: .duckMode, symbol: "duck.fill", tint: .orange, title: s("Ayu.Pro.DuckMode.Enable"), subtitle: s("Ayu.Pro.DuckMode.Info"), value: pro.duckModeEnabled, enabled: true))
     entries.append(.link(id: 620, section: .duckMode, link: .duckModeSettings, symbol: "gear", tint: .blue, title: s("Ayu.Pro.DuckMode.Settings"), label: pro.duckModeTrigger.capitalized))
     entries.append(.footer(id: 630, section: .duckMode, text: s("Ayu.Pro.DuckMode.Footer")))
 
