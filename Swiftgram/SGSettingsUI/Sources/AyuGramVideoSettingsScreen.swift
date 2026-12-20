@@ -152,6 +152,7 @@ private func ayuVideoEntries(data: PresentationData, video: AyuGramVideoSettings
     entries.append(.toggle(id: 120, section: .video, key: .highBitrate, symbol: "waveform.path.ecg", color: AyuGramRowColor.green, title: s("Ayu.Video.HighBitrate"), subtitle: s("Ayu.Video.HighBitrateInfo"), value: video.videoHighBitrate))
     entries.append(.footer(id: 130, section: .video, text: s("Ayu.Video.VideoFooter")))
     return entries
+}
 
 public func ayuGramVideoSettingsController(context: AccountContext) -> ViewController {
     var presentController: ((ViewController) -> Void)?
