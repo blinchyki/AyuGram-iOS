@@ -1802,3 +1802,276 @@
 "Ayu.ChatList.ApplyGradient" = "Применить";
 "Ayu.Bio.ShowTelegram" = "Био AyuGram. Показать био Telegram?";
 "Ayu.Bio.ShowAyuGram" = "Био Telegram. Показать био AyuGram?";
+
+// MARK: - AyuGram Pro (Russian localization)
+"Ayu.Pro.Title" = "AyuGram Pro";
+"Ayu.Pro.Subtitle" = "Функции в стиле джейлбрейка";
+"Ayu.Pro.Footer" = "Расширенные функции для продвинутых пользователей. Экспериментальные, могут быть нестабильными.";
+
+"Ayu.Pro.Main" = "Основные функции";
+"Ayu.Pro.Privacy" = "Конфиденциальность и безопасность";
+"Ayu.Pro.Tools" = "Инструменты и настройка";
+"Ayu.Pro.Sync" = "Синхронизация и резервное копирование";
+"Ayu.Pro.Advanced" = "Расширенное";
+"Ayu.Pro.Developer" = "Разработчик";
+
+"Ayu.Pro.DoubleBottom" = "Двойное дно";
+"Ayu.Pro.DoubleBottom.Enable" = "Включить двойное дно";
+"Ayu.Pro.DoubleBottom.Info" = "Создай скрытый второй слой в приложении с другим паролем или биометрией. Храни скрытые чаты, папки и аккаунты.";
+"Ayu.Pro.DoubleBottom.Settings" = "Настроить";
+"Ayu.Pro.DoubleBottom.Footer" = "Доступ через фальшивый пароль или секретный жест. Скрытый слой полностью изолирован.";
+"Ayu.Pro.DoubleBottom.ComingSoon" = "Настройки двойного дна скоро будут доступны. Фреймворк готов.";
+
+"Ayu.Pro.SpyMode" = "Режим шпиона";
+"Ayu.Pro.SpyMode.Enable" = "Включить режим шпиона";
+"Ayu.Pro.SpyMode.Info" = "Читай сообщения без отправки подтверждений прочтения, скрой статус онлайн, индикатор набора, индикатор записи и предотврати обнаружение скриншотов.";
+"Ayu.Pro.SpyMode.Settings" = "Настроить";
+"Ayu.Pro.SpyMode.Footer" = "Идеально для чтения сообщений, чтобы отправитель не знал. Работает со всеми типами чатов.";
+"Ayu.Pro.SpyMode.ComingSoon" = "Настройки режима шпиона скоро будут доступны. Фреймворк готов.";
+
+"Ayu.Pro.Translate" = "Автоперевод";
+"Ayu.Pro.Translate.Enable" = "Включить автоперевод";
+"Ayu.Pro.Translate.Info" = "Автоматически переводи входящие сообщения на ваш язык. Поддерживает Apple, Google и DeepL API перевода.";
+"Ayu.Pro.Translate.Settings" = "Настроить";
+"Ayu.Pro.Translate.Footer" = "Оригинальный текст сохраняется и может быть показан по нажатию.";
+"Ayu.Pro.Translate.ComingSoon" = "Настройки автоперевода скоро будут доступны. Фреймворк готов.";
+
+"Ayu.Pro.VoiceChanger" = "Изменятель голоса";
+"Ayu.Pro.VoiceChanger.Enable" = "Включить изменятель голоса";
+"Ayu.Pro.VoiceChanger.Info" = "Изменяй свой голос в голосовых сообщениях и звонках с предустановками: Робот, Глубокий, Гелий, Инопланетянин, или создай свои предустановки.";
+"Ayu.Pro.VoiceChanger.Settings" = "Настроить";
+"Ayu.Pro.VoiceChanger.Footer" = "Обработка голоса в реальном времени с использованием AudioUnit. Работает с голосовыми сообщениями и опционально со звонками.";
+"Ayu.Pro.VoiceChanger.ComingSoon" = "Настройки изменятеля голоса скоро будут доступны. Фреймворк готов.";
+
+"Ayu.Pro.GravityUI" = "Гравитационный UI";
+"Ayu.Pro.GravityUI.Enable" = "Включить гравитационный UI";
+"Ayu.Pro.GravityUI.Info" = "Анимации интерфейса на основе физики с гравитацией, пружинами и параллаксом. Делает интерфейс живым.";
+"Ayu.Pro.GravityUI.Settings" = "Настроить";
+"Ayu.Pro.GravityUI.Footer" = "Настройте силу, демпфирование и массу. Уважает настройку Reduce Motion.";
+"Ayu.Pro.GravityUI.ComingSoon" = "Настройки гравитационного UI скоро будут доступны. Фреймворк готов.";
+
+"Ayu.Pro.DuckMode" = "Режим утки";
+"Ayu.Pro.DuckMode.Enable" = "Включить режим утки";
+"Ayu.Pro.DuckMode.Info" = "Мгновенно скрывай реальные чаты и показывай фальшивый контент при срабатывании (потрясение, тройной тап, клавиша громкости). Идеально для конфиденциальности в публичных местах.";
+"Ayu.Pro.DuckMode.Settings" = "Настроить";
+"Ayu.Pro.DuckMode.Footer" = "Настройте фальшивые чаты, интенсивность размытия и задержку авто-блокировки. Доступ через виджет или ярлык.";
+"Ayu.Pro.DuckMode.ComingSoon" = "Настройки режима утки скоро будут доступны. Фреймворк готов.";
+
+"Ayu.Pro.AntiDelete" = "Анти-удаление / Анти-редактирование";
+"Ayu.Pro.AntiDelete.Enable" = "Включить анти-удаление";
+"Ayu.Pro.AntiDelete.Info" = "Смотрите удалённые и отредактированные сообщения. Сохраняйте медиа из удалённых сообщений. Получайте уведомления при удалении сообщений.";
+"Ayu.Pro.AntiDelete.Settings" = "Настроить";
+"Ayu.Pro.AntiDelete.Footer" = "Работает во всех чатах, включая группы и каналы. Оригинальное медиа сохраняется локально.";
+"Ayu.Pro.AntiDelete.ComingSoon" = "Настройки анти-удаления скоро будут доступны. Фреймворк готов.";
+
+"Ayu.Pro.ChatLock" = "Блокировка чатов";
+"Ayu.Pro.ChatLock.Enable" = "Включить блокировку чатов";
+"Ayu.Pro.ChatLock.Info" = "Блокируйте отдельные чаты с помощью Face ID/Touch ID или пароля. Скрыты из недавних и поиска при блокировке.";
+"Ayu.Pro.ChatLock.Settings" = "Управление заблокированными чатами";
+"Ayu.Pro.ChatLock.Footer" = "Заблокированные чаты появляются в скрытой секции. Уведомления скрыты до разблокировки.";
+"Ayu.Pro.ChatLock.ComingSoon" = "Настройки блокировки чатов скоро будут доступны. Фреймворк готов.";
+
+"Ayu.Pro.Scheduler" = "Планировщик сообщений";
+"Ayu.Pro.Scheduler.Enable" = "Включить планировщик";
+"Ayu.Pro.Scheduler.Info" = "Отправляйте сообщения позже. Установите повторяющиеся сообщения, часовой пояс и задержку по умолчанию.";
+"Ayu.Pro.Scheduler.Settings" = "Настроить";
+"Ayu.Pro.Scheduler.Footer" = "Сообщения отправляются даже если приложение закрыто. Работает со всеми типами чатов.";
+"Ayu.Pro.Scheduler.ComingSoon" = "Настройки планировщика скоро будут доступны. Фреймворк готов.";
+
+"Ayu.Pro.Themes" = "Кастомные темы";
+"Ayu.Pro.Themes.Enable" = "Включить кастомные темы";
+"Ayu.Pro.Themes.Info" = "Создавайте и применяйте кастомные темы с полным контролем над цветами. Импортируйте/экспортируйте темы. Авто-переключение по времени или системной теме.";
+"Ayu.Pro.Themes.Designer" = "Дизайнер тем";
+"Ayu.Pro.Themes.Footer" = "Полный редактор тем с предварительным просмотром в реальном времени. Делитесь темами через глубокие ссылки.";
+"Ayu.Pro.Themes.ComingSoon" = "Дизайнер тем скоро будет доступен. Фреймворк готов.";
+
+"Ayu.Pro.Folders" = "Расширенные папки";
+"Ayu.Pro.Folders.Enable" = "Включить расширенные папки";
+"Ayu.Pro.Folders.Info" = "Умные папки с вложенной структурой, кастомными правилами, цветами и иконками. Авто-сортировка по условиям: непрочитанное, тип медиа, отправитель и т.д.";
+"Ayu.Pro.Folders.Designer" = "Дизайнер папок";
+"Ayu.Pro.Folders.Footer" = "Создавайте сложные иерархии папок с правилами автоматизации.";
+"Ayu.Pro.Folders.ComingSoon" = "Дизайнер папок скоро будет доступен. Фреймворк готов.";
+
+"Ayu.Pro.Scripts" = "Пользовательские скрипты";
+"Ayu.Pro.Scripts.Enable" = "Включить пользовательские скрипты";
+"Ayu.Pro.Scripts.Info" = "Запускайте JavaScript userscript (в стиле Tampermonkey) в контекстах WebView Telegram. Настраивайте UI, автоматизируйте задачи, добавляйте функции.";
+"Ayu.Pro.Scripts.Manager" = "Менеджер скриптов";
+"Ayu.Pro.Scripts.Footer" = "Исполнение в песочнице с поддержкой GM_* API. Импортируйте из репозиториев userscript.";
+"Ayu.Pro.Scripts.ComingSoon" = "Менеджер скриптов скоро будет доступен. Фреймворк готов.";
+
+"Ayu.Pro.AyuSync" = "AyuSync";
+"Ayu.Pro.AyuSync.Enable" = "Включить AyuSync";
+"Ayu.Pro.AyuSync.Info" = "Синхронизация с end-to-end шифрованием настроек, тем, скриптов, папок, скрытых чатов, черновиков, био и многого другого между устройствами через iCloud, Firebase, WebDAV или кастомный эндпоинт.";
+"Ayu.Pro.AyuSync.Settings" = "Настроить синхронизацию";
+"Ayu.Pro.AyuSync.Footer" = "Все данные шифруются локально перед загрузкой. Разрешение конфликтов: сервер побеждает, локаль побеждает, или слияние.";
+"Ayu.Pro.AyuSync.ComingSoon" = "Настройки AyuSync скоро будут доступны. Фреймворк готов.";
+
+"Ayu.Pro.Passport" = "Telegram Passport";
+"Ayu.Pro.Passport.Enable" = "Включить Passport";
+"Ayu.Pro.Passport.Info" = "Храните и управляйте документами Telegram Passport (ID, паспорт, адрес и т.д.) с end-to-end шифрованием. Автозаполнение для KYC ботов.";
+"Ayu.Pro.Passport.Manager" = "Управление документами";
+"Ayu.Pro.Passport.Footer" = "Документы зашифрованы вашим паролем. Доверенные боты могут безопасно запрашивать данные.";
+"Ayu.Pro.Passport.ComingSoon" = "Менеджер паспорта скоро будет доступен. Фреймворк готов.";
+
+"Ayu.Pro.Privacy" = "Расширенная конфиденциальность";
+"Ayu.Pro.Privacy.Enable" = "Включить расширенную конфиденциальность";
+"Ayu.Pro.Privacy.Info" = "Защита от отслеживания отпечатков пальцев, фальшивый заряд/локация/модель устройства, блокировка трекеров, безопасная клавиатура, очистка кэша при выходе.";
+"Ayu.Pro.Privacy.Settings" = "Настроить";
+"Ayu.Pro.Privacy.Footer" = "Защищает вашу личность и информацию об устройстве от отслеживания.";
+"Ayu.Pro.Privacy.ComingSoon" = "Настройки расширенной конфиденциальности скоро будут доступны. Фреймворк готов.";
+
+"Ayu.Pro.Media" = "Медиа инструменты";
+"Ayu.Pro.Media.Enable" = "Включить медиа инструменты";
+"Ayu.Pro.Media.Info" = "Авто-сохранение медиа, сжатие изображений, конвертация HEIC, удаление метаданных, добавление водяных знаков, пакетная загрузка с выбором качества.";
+"Ayu.Pro.Media.Settings" = "Настроить";
+"Ayu.Pro.Media.Footer" = "Обрабатывайте медиа перед отправкой или сохранением. Сохраняйте оригиналы в скрытом хранилище.";
+"Ayu.Pro.Media.ComingSoon" = "Настройки медиа инструментов скоро будут доступны. Фреймворк готов.";
+
+"Ayu.Pro.Notifications" = "Центр уведомлений";
+"Ayu.Pro.Notifications.Enable" = "Включить центр уведомлений";
+"Ayu.Pro.Notifications.Info" = "Группируйте уведомления по чатам, кастомные звуки для каждого чата, фильтры, быстрый ответ, отметьте как прочитанное из уведомления, счётчик значков.";
+"Ayu.Pro.Notifications.Settings" = "Настроить";
+"Ayu.Pro.Notifications.Footer" = "Полный контроль над тем, как выглядят и ведут себя уведомления.";
+"Ayu.Pro.Notifications.ComingSoon" = "Настройки центра уведомлений скоро будут доступны. Фреймворк готов.";
+
+"Ayu.Pro.ChatEnhancements" = "Улучшения чатов";
+"Ayu.Pro.ChatEnhancements.Enable" = "Включить улучшения чатов";
+"Ayu.Pro.ChatEnhancements.Info" = "Прикрепить к верху, действия при свайпе, меню長 pressed, стили пузырей, перевод сообщений, предварительный просмотр ссылок, rich formatting, блоки кода, рендеринг математики, ветвление сообщений.";
+"Ayu.Pro.ChatEnhancements.Settings" = "Настроить";
+"Ayu.Pro.ChatEnhancements.Footer" = "Трансформируйте свой опыт общения с функциями для avançатых пользователей.";
+"Ayu.Pro.ChatEnhancements.ComingSoon" = "Настройки улучшений чатов скоро будут доступны. Фреймворк готов.";
+
+"Ayu.Pro.Performance" = "Производительность";
+"Ayu.Pro.Performance.Enable" = "Режим производительности";
+"Ayu.Pro.Performance.Info" = "Выберите между режимами Сбалансированный, Производительность или Батарея. Ограничьте FPS, уменьшите анимации, режим низкого расхода данных, размер кэша, предзагрузка медиа, обновление в фоновом режиме.";
+"Ayu.Pro.Performance.Settings" = "Настроить";
+"Ayu.Pro.Performance.Footer" = "Оптимизировано под ваше устройство и модель использования.";
+"Ayu.Pro.Performance.ComingSoon" = "Настройки производительности скоро будут доступны. Фреймворк готов.";
+
+"Ayu.Pro.Developer" = "Режим разработчика";
+"Ayu.Pro.Developer.Enable" = "Включить режим разработчика";
+"Ayu.Pro.Developer.Info" = "Меню отладки, инспектор сети, инспектор UI, монитор производительности, отчёт о сбоях, флаги функций. Для продвинутых пользователей и разработчиков.";
+"Ayu.Pro.Developer.Settings" = "Настроить";
+"Ayu.Pro.Developer.Footer" = "Предупреждение: может повлиять на стабильность. Используйте на свой страх и риск.";
+"Ayu.Pro.Developer.ComingSoon" = "Настройки разработчика скоро будут доступны. Фреймворк готов.";
+
+// MARK: - Ключи под-переключателей
+
+"Ayu.Pro.DoubleBottom.Biometry" = "Биометрия";
+
+// Режим шпиона
+"Ayu.Pro.SpyMode.HideOnline" = "Скрыть онлайн";
+"Ayu.Pro.SpyMode.HideTyping" = "Скрыть печатание";
+"Ayu.Pro.SpyMode.HideRead" = "Скрыть прочтение";
+"Ayu.Pro.SpyMode.HideRecording" = "Скрыть запись";
+"Ayu.Pro.SpyMode.HideScreenshot" = "Скрыть скриншот";
+"Ayu.Pro.SpyMode.AutoRead" = "Авто-чтение";
+"Ayu.Pro.SpyMode.StealthMedia" = "Скрытые медиа";
+
+// Авто-перевод
+"Ayu.Pro.Translate.IncomingOnly" = "Только входящие";
+"Ayu.Pro.Translate.ShowOriginal" = "Показывать оригинал";
+
+// Голосовойチェйнджер
+"Ayu.Pro.VoiceChanger.ApplyToVoiceMessages" = "Применять к голосовым";
+"Ayu.Pro.VoiceChanger.ApplyToCalls" = "Применять к звонкам";
+
+// Gravity UI
+"Ayu.Pro.GravityUI.Animations" = "Анимации";
+"Ayu.Pro.GravityUI.Parallax" = "Параллакс";
+"Ayu.Pro.GravityUI.ReduceMotion" = "Уменьшить анимацию";
+
+// Режим утки
+"Ayu.Pro.DuckMode.AutoLock" = "Авто-блокировка";
+"Ayu.Pro.DuckMode.ShowFakeContent" = "Показывать фальшивое содержимое";
+"Ayu.Pro.DuckMode.HideNotifications" = "Скрыть уведомления";
+
+// Анти-удаление / анти-редактирование
+"Ayu.Pro.AntiDelete.ShowDeleted" = "Показывать удалённые";
+"Ayu.Pro.AntiDelete.Notify" = "Уведомлять об удалении";
+"Ayu.Pro.AntiDelete.SaveMedia" = "Сохранять медиа";
+"Ayu.Pro.AntiEdit.ShowOriginal" = "Показывать оригинал";
+"Ayu.Pro.AntiEdit.Notify" = "Уведомлять об редакции";
+
+// Блокировка чата
+"Ayu.Pro.ChatLock.Biometry" = "Биометрия";
+"Ayu.Pro.ChatLock.HiddenFromRecents" = "Скрыть из недавних";
+"Ayu.Pro.ChatLock.HiddenFromSearch" = "Скрыть из поиска";
+"Ayu.Pro.ChatLock.ShowInHiddenSection" = "Показывать в скрытом разделе";
+
+// Планировщик
+"Ayu.Pro.Scheduler.ShowInMenu" = "Показывать в меню";
+"Ayu.Pro.Scheduler.Recurring" = "Повторяющиеся";
+
+// Кастомные темы
+"Ayu.Pro.Themes.AutoSwitch" = "Авто-переключение";
+
+// Расширенные папки
+"Ayu.Pro.Folders.Nested" = "Вложенные папки";
+"Ayu.Pro.Folders.AutoSort" = "Авто-сортировка";
+"Ayu.Pro.Folders.ShowCounts" = "Показывать счётчики";
+
+// Пользовательские скрипты
+"Ayu.Pro.Scripts.AutoRun" = "Автозапуск";
+"Ayu.Pro.Scripts.Sandboxed" = "Песочница";
+"Ayu.Pro.Scripts.AllowNetwork" = "Разрешить сеть";
+"Ayu.Pro.Scripts.AllowStorage" = "Разрешить хранилище";
+"Ayu.Pro.Scripts.MarketplaceEnabled" = "Маркетплейс";
+
+// AyuSync
+"Ayu.Pro.AyuSync.EndToEndEncryption" = "End-to-End шифрование";
+"Ayu.Pro.AyuSync.AutoSync" = "Авто-синхронизация";
+
+// Telegram Passport
+"Ayu.Pro.Passport.EncryptedStorage" = "Зашифрованное хранилище";
+"Ayu.Pro.Passport.AutoFill" = "Автозаполнение";
+"Ayu.Pro.Passport.ShowInMenu" = "Показывать в меню";
+
+// Расширенная конфиденциальность
+"Ayu.Pro.AdvancedPrivacy.AntiFingerprint" = "Защита от отпечатков";
+"Ayu.Pro.AdvancedPrivacy.RandomizeTiming" = "Рандомизация времени";
+"Ayu.Pro.AdvancedPrivacy.FakeBattery" = "Фальшивый заряд";
+"Ayu.Pro.AdvancedPrivacy.FakeLocation" = "Фальшивая локация";
+"Ayu.Pro.AdvancedPrivacy.BlockTrackers" = "Блокировать трекеры";
+"Ayu.Pro.AdvancedPrivacy.ClearCacheOnExit" = "Очистка кэша при выходе";
+"Ayu.Pro.AdvancedPrivacy.SecureKeyboard" = "Безопасная клавиатура";
+
+// Медиа инструменты
+"Ayu.Pro.Media.AutoSave" = "Авто-сохранение";
+"Ayu.Pro.Media.CompressImages" = "Сжимать изображения";
+"Ayu.Pro.Media.ConvertHeic" = "Конвертировать HEIC";
+"Ayu.Pro.Media.RemoveMetadata" = "Удалять метаданные";
+"Ayu.Pro.Media.BatchDownload" = "Пакетная загрузка";
+
+// Центр уведомлений
+"Ayu.Pro.Notifications.GroupByChat" = "Группировать по чатам";
+"Ayu.Pro.Notifications.ShowPreview" = "Показывать превью";
+"Ayu.Pro.Notifications.QuickReply" = "Быстрый ответ";
+"Ayu.Pro.Notifications.MarkRead" = "Отмечать прочитанным";
+"Ayu.Pro.Notifications.BadgeCount" = "Счётчик значков";
+
+// Улучшения чатов
+"Ayu.Pro.ChatEnhancements.PinToTop" = "Прикрепить к верху";
+"Ayu.Pro.ChatEnhancements.SwipeActions" = "Действия при свайпе";
+"Ayu.Pro.ChatEnhancements.LongPressMenu" = "Меню длинным нажатием";
+"Ayu.Pro.ChatEnhancements.BubbleStyles" = "Стили пузырей";
+"Ayu.Pro.ChatEnhancements.MessageTranslation" = "Перевод сообщений";
+"Ayu.Pro.ChatEnhancements.LinkPreview" = "Предпросмотр ссылок";
+"Ayu.Pro.ChatEnhancements.RichFormatting" = "Rich formatting";
+"Ayu.Pro.ChatEnhancements.CodeBlocks" = "Блоки кода";
+"Ayu.Pro.ChatEnhancements.MathRendering" = "Рендеринг математики";
+"Ayu.Pro.ChatEnhancements.MessageThreading" = "Ветвление сообщений";
+
+// Производительность
+"Ayu.Pro.Performance.LimitFPS" = "Ограничить FPS";
+"Ayu.Pro.Performance.ReduceAnimations" = "Уменьшить анимации";
+"Ayu.Pro.Performance.LowDataMode" = "Режим низкого расхода данных";
+"Ayu.Pro.Performance.PreloadMedia" = "Предзагрузка медиа";
+"Ayu.Pro.Performance.BackgroundRefresh" = "Обновление в фоне";
+
+// Режим разработчика
+"Ayu.Pro.Developer.ShowDebugMenu" = "Меню отладки";
+"Ayu.Pro.Developer.NetworkInspector" = "Инспектор сети";
+"Ayu.Pro.Developer.UIInspector" = "Инспектор UI";
+"Ayu.Pro.Developer.PerformanceMonitor" = "Монитор производительности";
+"Ayu.Pro.Developer.CrashReporter" = "Отчёт о сбоях";

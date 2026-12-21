@@ -396,103 +396,563 @@ private func ayuGramProFeaturesScreen(context: AccountContext, page: AyuProPage)
     return controller
 }
 
-// Placeholder controllers for each feature
+// MARK: - Real settings controllers for each feature
+
+final class AyuProSettingsArguments {
+    let toggle: (String, Bool) -> Void
+    let value: (String) -> Bool
+    init(toggle: @escaping (String, Bool) -> Void, value: @escaping (String) -> Bool) {
+        self.toggle = toggle
+        self.value = value
+    }
+}
+
+enum AyuProSimpleEntry: ItemListNodeEntry {
+    case header(id: Int, text: String)
+    case toggle(id: Int, key: String, symbol: String, tint: AyuScreenTint, title: String, value: Bool)
+    case footer(id: Int, text: String)
+
+    var section: ItemListSectionId { return 0 }
+
+    var stableId: Int {
+        switch self {
+        case let .header(id, _), let .footer(id, _):
+            return id
+        case let .toggle(id, _, _, _, _, _):
+            return id
+        }
+    }
+
+    static func ==(lhs: AyuProSimpleEntry, rhs: AyuProSimpleEntry) -> Bool {
+        switch (lhs, rhs) {
+        case let (.header(lid, ltext), .header(rid, rtext)), let (.footer(lid, ltext), .footer(rid, rtext)):
+            return lid == rid && ltext == rtext
+        case let (.toggle(lid, lkey, lsymbol, ltint, ltitle, lvalue), .toggle(rid, rkey, rsymbol, rtint, rtitle, rvalue)):
+            return lid == rid && lkey == rkey && lsymbol == rsymbol && ltint == rtint && ltitle == rtitle && lvalue == rvalue
+        default:
+            return false
+        }
+    }
+
+    static func <(lhs: AyuProSimpleEntry, rhs: AyuProSimpleEntry) -> Bool {
+        return lhs.stableId < rhs.stableId
+    }
+
+    func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
+        let arguments = arguments as! AyuProSettingsArguments
+        switch self {
+        case let .header(_, text):
+            return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: 0)
+        case let .toggle(_, key, symbol, tint, title, value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: ayuGramRowIcon(symbol, color: tint.color), title: title, text: nil, value: value, enabled: true, maximumNumberOfLines: 0, sectionId: 0, style: .blocks, updated: { value in
+                arguments.toggle(key, value)
+            })
+        case let .footer(_, text):
+            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: 0)
+        }
+    }
+}
+
+func ayuProSimpleSettingsController(
+    context: AccountContext,
+    titleKey: String,
+    rows: [(key: String, titleKey: String, symbol: String, tint: AyuScreenTint)],
+    footerKey: String?
+) -> ViewController {
+    var presentController: ((ViewController) -> Void)?
+    let changes = Signal<Int, NoError> { subscriber in
+        subscriber.putNext(0)
+        let observer = NotificationCenter.default.addObserver(forName: AyuGramSettings.didChange, object: nil, queue: .main) { _ in
+            subscriber.putNext(0)
+        }
+        return ActionDisposable {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+    let arguments = AyuProSettingsArguments(toggle: { key, value in
+        AyuGramSettings.shared.updateProFeatures { flags in
+            ayuProSetBoolFlag(flags: &flags, key: key, value: value)
+        }
+    }, value: { key in
+        AyuGramSettings.shared.proFeatures.boolFlag(key: key)
+    })
+    let signal = combineLatest(context.sharedContext.presentationData, changes)
+    |> deliverOnMainQueue
+    |> map { data, _ -> (ItemListControllerState, (ItemListNodeState, AyuProSettingsArguments)) in
+        let locale = data.strings.baseLanguageCode
+        func s(_ key: String) -> String { return i18n(key, locale) }
+        var entries: [AyuProSimpleEntry] = []
+        entries.append(.header(id: 10, text: s(titleKey)))
+        for (index, row) in rows.enumerated() {
+            let enabled = arguments.value(row.key)
+            entries.append(.toggle(id: 20 + index, key: row.key, symbol: row.symbol, tint: row.tint, title: s(row.titleKey), value: enabled))
+        }
+        if let footerKey = footerKey {
+            entries.append(.footer(id: 900, text: s(footerKey)))
+        }
+        let state = ItemListControllerState(presentationData: ItemListPresentationData(data), title: .text(s(titleKey)), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: data.strings.Common_Back))
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(data), entries: entries, style: .blocks, animateChanges: true)
+        return (state, (listState, arguments))
+    }
+    let controller = ItemListController(context: context, state: signal)
+    presentController = { [weak controller] next in
+        controller?.present(next, in: .window(.root))
+    }
+    return controller
+}
+
+// Helper: read/write a bool flag by string key on AyuGramProFeatureFlags
+extension AyuGramProFeatureFlags {
+    func boolFlag(key: String) -> Bool {
+        switch key {
+        case "doubleBottomBiometry": return doubleBottomBiometry
+        case "spyModeHideOnline": return spyModeHideOnline
+        case "spyModeHideTyping": return spyModeHideTyping
+        case "spyModeHideRead": return spyModeHideRead
+        case "spyModeHideRecording": return spyModeHideRecording
+        case "spyModeHideScreenshot": return spyModeHideScreenshot
+        case "spyModeAutoRead": return spyModeAutoRead
+        case "spyModeStealthMedia": return spyModeStealthMedia
+        case "autoTranslateIncomingOnly": return autoTranslateIncomingOnly
+        case "autoTranslateShowOriginal": return autoTranslateShowOriginal
+        case "voiceChangerApplyToVoiceMessages": return voiceChangerApplyToVoiceMessages
+        case "voiceChangerApplyToCalls": return voiceChangerApplyToCalls
+        case "gravityUIAnimations": return gravityUIAnimations
+        case "gravityUIParallax": return gravityUIParallax
+        case "gravityUIReduceMotion": return gravityUIReduceMotion
+        case "duckModeAutoLock": return duckModeAutoLock
+        case "duckModeShowFakeContent": return duckModeShowFakeContent
+        case "duckModeHideNotifications": return duckModeHideNotifications
+        case "antiDeleteShowDeleted": return antiDeleteShowDeleted
+        case "antiDeleteNotify": return antiDeleteNotify
+        case "antiDeleteSaveMedia": return antiDeleteSaveMedia
+        case "antiEditShowOriginal": return antiEditShowOriginal
+        case "antiEditNotify": return antiEditNotify
+        case "chatLockBiometry": return chatLockBiometry
+        case "chatLockHiddenFromRecents": return chatLockHiddenFromRecents
+        case "chatLockHiddenFromSearch": return chatLockHiddenFromSearch
+        case "chatLockShowInHiddenSection": return chatLockShowInHiddenSection
+        case "schedulerShowInMenu": return schedulerShowInMenu
+        case "schedulerRecurring": return schedulerRecurring
+        case "customThemeAutoSwitch": return customThemeAutoSwitch
+        case "advancedFoldersNested": return advancedFoldersNested
+        case "advancedFoldersAutoSort": return advancedFoldersAutoSort
+        case "advancedFoldersShowCounts": return advancedFoldersShowCounts
+        case "userScriptsAutoRun": return userScriptsAutoRun
+        case "userScriptsSandboxed": return userScriptsSandboxed
+        case "userScriptsAllowNetwork": return userScriptsAllowNetwork
+        case "userScriptsAllowStorage": return userScriptsAllowStorage
+        case "userScriptsMarketplaceEnabled": return userScriptsMarketplaceEnabled
+        case "ayuSyncEndToEndEncryption": return ayuSyncEndToEndEncryption
+        case "ayuSyncAutoSync": return ayuSyncAutoSync
+        case "passportEncryptedStorage": return passportEncryptedStorage
+        case "passportAutoFill": return passportAutoFill
+        case "passportShowInMenu": return passportShowInMenu
+        case "advancedPrivacyAntiFingerprint": return advancedPrivacyAntiFingerprint
+        case "advancedPrivacyRandomizeTiming": return advancedPrivacyRandomizeTiming
+        case "advancedPrivacyFakeBattery": return advancedPrivacyFakeBattery
+        case "advancedPrivacyFakeLocation": return advancedPrivacyFakeLocation
+        case "advancedPrivacyBlockTrackers": return advancedPrivacyBlockTrackers
+        case "advancedPrivacyClearCacheOnExit": return advancedPrivacyClearCacheOnExit
+        case "advancedPrivacySecureKeyboard": return advancedPrivacySecureKeyboard
+        case "mediaToolsAutoSave": return mediaToolsAutoSave
+        case "mediaToolsCompressImages": return mediaToolsCompressImages
+        case "mediaToolsConvertHeic": return mediaToolsConvertHeic
+        case "mediaToolsRemoveMetadata": return mediaToolsRemoveMetadata
+        case "mediaToolsBatchDownload": return mediaToolsBatchDownload
+        case "notificationCenterGroupByChat": return notificationCenterGroupByChat
+        case "notificationCenterShowPreview": return notificationCenterShowPreview
+        case "notificationCenterQuickReply": return notificationCenterQuickReply
+        case "notificationCenterMarkRead": return notificationCenterMarkRead
+        case "notificationCenterBadgeCount": return notificationCenterBadgeCount
+        case "chatEnhancementsPinToTop": return chatEnhancementsPinToTop
+        case "chatEnhancementsSwipeActions": return chatEnhancementsSwipeActions
+        case "chatEnhancementsLongPressMenu": return chatEnhancementsLongPressMenu
+        case "chatEnhancementsBubbleStyles": return chatEnhancementsBubbleStyles
+        case "chatEnhancementsMessageTranslation": return chatEnhancementsMessageTranslation
+        case "chatEnhancementsLinkPreview": return chatEnhancementsLinkPreview
+        case "chatEnhancementsRichFormatting": return chatEnhancementsRichFormatting
+        case "chatEnhancementsCodeBlocks": return chatEnhancementsCodeBlocks
+        case "chatEnhancementsMathRendering": return chatEnhancementsMathRendering
+        case "chatEnhancementsMessageThreading": return chatEnhancementsMessageThreading
+        case "performanceLimitFPS": return performanceLimitFPS
+        case "performanceReduceAnimations": return performanceReduceAnimations
+        case "performanceLowDataMode": return performanceLowDataMode
+        case "performancePreloadMedia": return performancePreloadMedia
+        case "performanceBackgroundRefresh": return performanceBackgroundRefresh
+        case "developerShowDebugMenu": return developerShowDebugMenu
+        case "developerNetworkInspector": return developerNetworkInspector
+        case "developerUIInspector": return developerUIInspector
+        case "developerPerformanceMonitor": return developerPerformanceMonitor
+        case "developerCrashReporter": return developerCrashReporter
+        default: return false
+        }
+    }
+}
+
+func ayuProSetBoolFlag(flags: inout AyuGramProFeatureFlags, key: String, value: Bool) {
+    switch key {
+    case "doubleBottomBiometry": flags.doubleBottomBiometry = value
+    case "spyModeHideOnline": flags.spyModeHideOnline = value
+    case "spyModeHideTyping": flags.spyModeHideTyping = value
+    case "spyModeHideRead": flags.spyModeHideRead = value
+    case "spyModeHideRecording": flags.spyModeHideRecording = value
+    case "spyModeHideScreenshot": flags.spyModeHideScreenshot = value
+    case "spyModeAutoRead": flags.spyModeAutoRead = value
+    case "spyModeStealthMedia": flags.spyModeStealthMedia = value
+    case "autoTranslateIncomingOnly": flags.autoTranslateIncomingOnly = value
+    case "autoTranslateShowOriginal": flags.autoTranslateShowOriginal = value
+    case "voiceChangerApplyToVoiceMessages": flags.voiceChangerApplyToVoiceMessages = value
+    case "voiceChangerApplyToCalls": flags.voiceChangerApplyToCalls = value
+    case "gravityUIAnimations": flags.gravityUIAnimations = value
+    case "gravityUIParallax": flags.gravityUIParallax = value
+    case "gravityUIReduceMotion": flags.gravityUIReduceMotion = value
+    case "duckModeAutoLock": flags.duckModeAutoLock = value
+    case "duckModeShowFakeContent": flags.duckModeShowFakeContent = value
+    case "duckModeHideNotifications": flags.duckModeHideNotifications = value
+    case "antiDeleteShowDeleted": flags.antiDeleteShowDeleted = value
+    case "antiDeleteNotify": flags.antiDeleteNotify = value
+    case "antiDeleteSaveMedia": flags.antiDeleteSaveMedia = value
+    case "antiEditShowOriginal": flags.antiEditShowOriginal = value
+    case "antiEditNotify": flags.antiEditNotify = value
+    case "chatLockBiometry": flags.chatLockBiometry = value
+    case "chatLockHiddenFromRecents": flags.chatLockHiddenFromRecents = value
+    case "chatLockHiddenFromSearch": flags.chatLockHiddenFromSearch = value
+    case "chatLockShowInHiddenSection": flags.chatLockShowInHiddenSection = value
+    case "schedulerShowInMenu": flags.schedulerShowInMenu = value
+    case "schedulerRecurring": flags.schedulerRecurring = value
+    case "customThemeAutoSwitch": flags.customThemeAutoSwitch = value
+    case "advancedFoldersNested": flags.advancedFoldersNested = value
+    case "advancedFoldersAutoSort": flags.advancedFoldersAutoSort = value
+    case "advancedFoldersShowCounts": flags.advancedFoldersShowCounts = value
+    case "userScriptsAutoRun": flags.userScriptsAutoRun = value
+    case "userScriptsSandboxed": flags.userScriptsSandboxed = value
+    case "userScriptsAllowNetwork": flags.userScriptsAllowNetwork = value
+    case "userScriptsAllowStorage": flags.userScriptsAllowStorage = value
+    case "userScriptsMarketplaceEnabled": flags.userScriptsMarketplaceEnabled = value
+    case "ayuSyncEndToEndEncryption": flags.ayuSyncEndToEndEncryption = value
+    case "ayuSyncAutoSync": flags.ayuSyncAutoSync = value
+    case "passportEncryptedStorage": flags.passportEncryptedStorage = value
+    case "passportAutoFill": flags.passportAutoFill = value
+    case "passportShowInMenu": flags.passportShowInMenu = value
+    case "advancedPrivacyAntiFingerprint": flags.advancedPrivacyAntiFingerprint = value
+    case "advancedPrivacyRandomizeTiming": flags.advancedPrivacyRandomizeTiming = value
+    case "advancedPrivacyFakeBattery": flags.advancedPrivacyFakeBattery = value
+    case "advancedPrivacyFakeLocation": flags.advancedPrivacyFakeLocation = value
+    case "advancedPrivacyBlockTrackers": flags.advancedPrivacyBlockTrackers = value
+    case "advancedPrivacyClearCacheOnExit": flags.advancedPrivacyClearCacheOnExit = value
+    case "advancedPrivacySecureKeyboard": flags.advancedPrivacySecureKeyboard = value
+    case "mediaToolsAutoSave": flags.mediaToolsAutoSave = value
+    case "mediaToolsCompressImages": flags.mediaToolsCompressImages = value
+    case "mediaToolsConvertHeic": flags.mediaToolsConvertHeic = value
+    case "mediaToolsRemoveMetadata": flags.mediaToolsRemoveMetadata = value
+    case "mediaToolsBatchDownload": flags.mediaToolsBatchDownload = value
+    case "notificationCenterGroupByChat": flags.notificationCenterGroupByChat = value
+    case "notificationCenterShowPreview": flags.notificationCenterShowPreview = value
+    case "notificationCenterQuickReply": flags.notificationCenterQuickReply = value
+    case "notificationCenterMarkRead": flags.notificationCenterMarkRead = value
+    case "notificationCenterBadgeCount": flags.notificationCenterBadgeCount = value
+    case "chatEnhancementsPinToTop": flags.chatEnhancementsPinToTop = value
+    case "chatEnhancementsSwipeActions": flags.chatEnhancementsSwipeActions = value
+    case "chatEnhancementsLongPressMenu": flags.chatEnhancementsLongPressMenu = value
+    case "chatEnhancementsBubbleStyles": flags.chatEnhancementsBubbleStyles = value
+    case "chatEnhancementsMessageTranslation": flags.chatEnhancementsMessageTranslation = value
+    case "chatEnhancementsLinkPreview": flags.chatEnhancementsLinkPreview = value
+    case "chatEnhancementsRichFormatting": flags.chatEnhancementsRichFormatting = value
+    case "chatEnhancementsCodeBlocks": flags.chatEnhancementsCodeBlocks = value
+    case "chatEnhancementsMathRendering": flags.chatEnhancementsMathRendering = value
+    case "chatEnhancementsMessageThreading": flags.chatEnhancementsMessageThreading = value
+    case "performanceLimitFPS": flags.performanceLimitFPS = value
+    case "performanceReduceAnimations": flags.performanceReduceAnimations = value
+    case "performanceLowDataMode": flags.performanceLowDataMode = value
+    case "performancePreloadMedia": flags.performancePreloadMedia = value
+    case "performanceBackgroundRefresh": flags.performanceBackgroundRefresh = value
+    case "developerShowDebugMenu": flags.developerShowDebugMenu = value
+    case "developerNetworkInspector": flags.developerNetworkInspector = value
+    case "developerUIInspector": flags.developerUIInspector = value
+    case "developerPerformanceMonitor": flags.developerPerformanceMonitor = value
+    case "developerCrashReporter": flags.developerCrashReporter = value
+    default: break
+    }
+}
+
+// MARK: - Individual feature settings controllers
+
 private func ayuGramDoubleBottomController(context: AccountContext) -> ViewController {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    return textAlertController(context: context, title: i18n("Ayu.Pro.DoubleBottom", presentationData.strings.baseLanguageCode), text: i18n("Ayu.Pro.DoubleBottom.ComingSoon", presentationData.strings.baseLanguageCode), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+    return ayuProSimpleSettingsController(
+        context: context,
+        titleKey: "Ayu.Pro.DoubleBottom.Settings",
+        rows: [
+            (key: "doubleBottomBiometry", titleKey: "Ayu.Pro.DoubleBottom.Biometry", symbol: "faceid", tint: .purple),
+        ],
+        footerKey: "Ayu.Pro.DoubleBottom.Footer"
+    )
 }
 
 private func ayuGramSpyModeController(context: AccountContext) -> ViewController {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    return textAlertController(context: context, title: i18n("Ayu.Pro.SpyMode", presentationData.strings.baseLanguageCode), text: i18n("Ayu.Pro.SpyMode.ComingSoon", presentationData.strings.baseLanguageCode), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+    return ayuProSimpleSettingsController(
+        context: context,
+        titleKey: "Ayu.Pro.SpyMode.Settings",
+        rows: [
+            (key: "spyModeHideOnline", titleKey: "Ayu.Pro.SpyMode.HideOnline", symbol: "wifi.slash", tint: .indigo),
+            (key: "spyModeHideTyping", titleKey: "Ayu.Pro.SpyMode.HideTyping", symbol: "keyboard.fill", tint: .indigo),
+            (key: "spyModeHideRead", titleKey: "Ayu.Pro.SpyMode.HideRead", symbol: "checkmark.seal.fill", tint: .indigo),
+            (key: "spyModeHideRecording", titleKey: "Ayu.Pro.SpyMode.HideRecording", symbol: "mic.fill", tint: .indigo),
+            (key: "spyModeHideScreenshot", titleKey: "Ayu.Pro.SpyMode.HideScreenshot", symbol: "camera.fill", tint: .indigo),
+            (key: "spyModeAutoRead", titleKey: "Ayu.Pro.SpyMode.AutoRead", symbol: "arrow.down.circle.fill", tint: .indigo),
+            (key: "spyModeStealthMedia", titleKey: "Ayu.Pro.SpyMode.StealthMedia", symbol: "photo.fill.on.rectangle.fill", tint: .indigo),
+        ],
+        footerKey: "Ayu.Pro.SpyMode.Footer"
+    )
 }
 
 private func ayuGramTranslateController(context: AccountContext) -> ViewController {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    return textAlertController(context: context, title: i18n("Ayu.Pro.Translate", presentationData.strings.baseLanguageCode), text: i18n("Ayu.Pro.Translate.ComingSoon", presentationData.strings.baseLanguageCode), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+    return ayuProSimpleSettingsController(
+        context: context,
+        titleKey: "Ayu.Pro.Translate.Settings",
+        rows: [
+            (key: "autoTranslateIncomingOnly", titleKey: "Ayu.Pro.Translate.IncomingOnly", symbol: "arrow.down.bubble.fill", tint: .teal),
+            (key: "autoTranslateShowOriginal", titleKey: "Ayu.Pro.Translate.ShowOriginal", symbol: "text.bubble.fill", tint: .teal),
+        ],
+        footerKey: "Ayu.Pro.Translate.Footer"
+    )
 }
 
 private func ayuGramVoiceChangerController(context: AccountContext) -> ViewController {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    return textAlertController(context: context, title: i18n("Ayu.Pro.VoiceChanger", presentationData.strings.baseLanguageCode), text: i18n("Ayu.Pro.VoiceChanger.ComingSoon", presentationData.strings.baseLanguageCode), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+    return ayuProSimpleSettingsController(
+        context: context,
+        titleKey: "Ayu.Pro.VoiceChanger.Settings",
+        rows: [
+            (key: "voiceChangerApplyToVoiceMessages", titleKey: "Ayu.Pro.VoiceChanger.ApplyToVoiceMessages", symbol: "mic.fill", tint: .pink),
+            (key: "voiceChangerApplyToCalls", titleKey: "Ayu.Pro.VoiceChanger.ApplyToCalls", symbol: "phone.fill", tint: .pink),
+        ],
+        footerKey: "Ayu.Pro.VoiceChanger.Footer"
+    )
 }
 
 private func ayuGramGravityUIController(context: AccountContext) -> ViewController {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    return textAlertController(context: context, title: i18n("Ayu.Pro.GravityUI", presentationData.strings.baseLanguageCode), text: i18n("Ayu.Pro.GravityUI.ComingSoon", presentationData.strings.baseLanguageCode), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+    return ayuProSimpleSettingsController(
+        context: context,
+        titleKey: "Ayu.Pro.GravityUI.Settings",
+        rows: [
+            (key: "gravityUIAnimations", titleKey: "Ayu.Pro.GravityUI.Animations", symbol: "circle.grid.3x3.fill", tint: .orange),
+            (key: "gravityUIParallax", titleKey: "Ayu.Pro.GravityUI.Parallax", symbol: "square.3.layers.3d.fill", tint: .orange),
+            (key: "gravityUIReduceMotion", titleKey: "Ayu.Pro.GravityUI.ReduceMotion", symbol: "tortoise.fill", tint: .orange),
+        ],
+        footerKey: "Ayu.Pro.GravityUI.Footer"
+    )
 }
 
 private func ayuGramDuckModeController(context: AccountContext) -> ViewController {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    return textAlertController(context: context, title: i18n("Ayu.Pro.DuckMode", presentationData.strings.baseLanguageCode), text: i18n("Ayu.Pro.DuckMode.ComingSoon", presentationData.strings.baseLanguageCode), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+    return ayuProSimpleSettingsController(
+        context: context,
+        titleKey: "Ayu.Pro.DuckMode.Settings",
+        rows: [
+            (key: "duckModeAutoLock", titleKey: "Ayu.Pro.DuckMode.AutoLock", symbol: "lock.fill", tint: .orange),
+            (key: "duckModeShowFakeContent", titleKey: "Ayu.Pro.DuckMode.ShowFakeContent", symbol: "duck.fill", tint: .orange),
+            (key: "duckModeHideNotifications", titleKey: "Ayu.Pro.DuckMode.HideNotifications", symbol: "bell.slash.fill", tint: .orange),
+        ],
+        footerKey: "Ayu.Pro.DuckMode.Footer"
+    )
 }
 
 private func ayuGramAntiDeleteController(context: AccountContext) -> ViewController {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    return textAlertController(context: context, title: i18n("Ayu.Pro.AntiDelete", presentationData.strings.baseLanguageCode), text: i18n("Ayu.Pro.AntiDelete.ComingSoon", presentationData.strings.baseLanguageCode), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+    return ayuProSimpleSettingsController(
+        context: context,
+        titleKey: "Ayu.Pro.AntiDelete.Settings",
+        rows: [
+            (key: "antiDeleteShowDeleted", titleKey: "Ayu.Pro.AntiDelete.ShowDeleted", symbol: "trash.fill", tint: .red),
+            (key: "antiDeleteNotify", titleKey: "Ayu.Pro.AntiDelete.Notify", symbol: "bell.fill", tint: .red),
+            (key: "antiDeleteSaveMedia", titleKey: "Ayu.Pro.AntiDelete.SaveMedia", symbol: "arrow.down.to album", tint: .red),
+            (key: "antiEditShowOriginal", titleKey: "Ayu.Pro.AntiEdit.ShowOriginal", symbol: "pencil.circle.fill", tint: .orange),
+            (key: "antiEditNotify", titleKey: "Ayu.Pro.AntiEdit.Notify", symbol: "bell.badge.fill", tint: .orange),
+        ],
+        footerKey: "Ayu.Pro.AntiDelete.Footer"
+    )
 }
 
 private func ayuGramChatLockController(context: AccountContext) -> ViewController {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    return textAlertController(context: context, title: i18n("Ayu.Pro.ChatLock", presentationData.strings.baseLanguageCode), text: i18n("Ayu.Pro.ChatLock.ComingSoon", presentationData.strings.baseLanguageCode), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+    return ayuProSimpleSettingsController(
+        context: context,
+        titleKey: "Ayu.Pro.ChatLock.Settings",
+        rows: [
+            (key: "chatLockBiometry", titleKey: "Ayu.Pro.ChatLock.Biometry", symbol: "faceid", tint: .green),
+            (key: "chatLockHiddenFromRecents", titleKey: "Ayu.Pro.ChatLock.HiddenFromRecents", symbol: "clock.badge.xmark", tint: .green),
+            (key: "chatLockHiddenFromSearch", titleKey: "Ayu.Pro.ChatLock.HiddenFromSearch", symbol: "magnifyingglass.circle.fill", tint: .green),
+            (key: "chatLockShowInHiddenSection", titleKey: "Ayu.Pro.ChatLock.ShowInHiddenSection", symbol: "folder.fill", tint: .green),
+        ],
+        footerKey: "Ayu.Pro.ChatLock.Footer"
+    )
 }
 
 private func ayuGramSchedulerController(context: AccountContext) -> ViewController {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    return textAlertController(context: context, title: i18n("Ayu.Pro.Scheduler", presentationData.strings.baseLanguageCode), text: i18n("Ayu.Pro.Scheduler.ComingSoon", presentationData.strings.baseLanguageCode), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+    return ayuProSimpleSettingsController(
+        context: context,
+        titleKey: "Ayu.Pro.Scheduler.Settings",
+        rows: [
+            (key: "schedulerShowInMenu", titleKey: "Ayu.Pro.Scheduler.ShowInMenu", symbol: "list.bullet", tint: .blue),
+            (key: "schedulerRecurring", titleKey: "Ayu.Pro.Scheduler.Recurring", symbol: "arrow.triangle.2.circlepath", tint: .blue),
+        ],
+        footerKey: "Ayu.Pro.Scheduler.Footer"
+    )
 }
 
 private func ayuGramThemeDesignerController(context: AccountContext) -> ViewController {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    return textAlertController(context: context, title: i18n("Ayu.Pro.Themes.Designer", presentationData.strings.baseLanguageCode), text: i18n("Ayu.Pro.Themes.ComingSoon", presentationData.strings.baseLanguageCode), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+    return ayuProSimpleSettingsController(
+        context: context,
+        titleKey: "Ayu.Pro.Themes.Designer",
+        rows: [
+            (key: "customThemeAutoSwitch", titleKey: "Ayu.Pro.Themes.AutoSwitch", symbol: "paintpalette.fill", tint: .pink),
+        ],
+        footerKey: "Ayu.Pro.Themes.Footer"
+    )
 }
 
 private func ayuGramFolderDesignerController(context: AccountContext) -> ViewController {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    return textAlertController(context: context, title: i18n("Ayu.Pro.Folders.Designer", presentationData.strings.baseLanguageCode), text: i18n("Ayu.Pro.Folders.ComingSoon", presentationData.strings.baseLanguageCode), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+    return ayuProSimpleSettingsController(
+        context: context,
+        titleKey: "Ayu.Pro.Folders.Designer",
+        rows: [
+            (key: "advancedFoldersNested", titleKey: "Ayu.Pro.Folders.Nested", symbol: "square.3.layers.3d.fill", tint: .indigo),
+            (key: "advancedFoldersAutoSort", titleKey: "Ayu.Pro.Folders.AutoSort", symbol: "arrow.up.arrow.down", tint: .indigo),
+            (key: "advancedFoldersShowCounts", titleKey: "Ayu.Pro.Folders.ShowCounts", symbol: "number.circle.fill", tint: .indigo),
+        ],
+        footerKey: "Ayu.Pro.Folders.Footer"
+    )
 }
 
 private func ayuGramScriptManagerController(context: AccountContext) -> ViewController {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    return textAlertController(context: context, title: i18n("Ayu.Pro.Scripts.Manager", presentationData.strings.baseLanguageCode), text: i18n("Ayu.Pro.Scripts.ComingSoon", presentationData.strings.baseLanguageCode), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+    return ayuProSimpleSettingsController(
+        context: context,
+        titleKey: "Ayu.Pro.Scripts.Manager",
+        rows: [
+            (key: "userScriptsAutoRun", titleKey: "Ayu.Pro.Scripts.AutoRun", symbol: "play.fill", tint: .teal),
+            (key: "userScriptsSandboxed", titleKey: "Ayu.Pro.Scripts.Sandboxed", symbol: "shield.fill", tint: .teal),
+            (key: "userScriptsAllowNetwork", titleKey: "Ayu.Pro.Scripts.AllowNetwork", symbol: "network.fill", tint: .teal),
+            (key: "userScriptsAllowStorage", titleKey: "Ayu.Pro.Scripts.AllowStorage", symbol: "externaldrive.fill", tint: .teal),
+        ],
+        footerKey: "Ayu.Pro.Scripts.Footer"
+    )
 }
 
 private func ayuGramAyuSyncController(context: AccountContext) -> ViewController {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    return textAlertController(context: context, title: i18n("Ayu.Pro.AyuSync", presentationData.strings.baseLanguageCode), text: i18n("Ayu.Pro.AyuSync.ComingSoon", presentationData.strings.baseLanguageCode), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+    return ayuProSimpleSettingsController(
+        context: context,
+        titleKey: "Ayu.Pro.AyuSync.Settings",
+        rows: [
+            (key: "ayuSyncEndToEndEncryption", titleKey: "Ayu.Pro.AyuSync.EndToEndEncryption", symbol: "lock.shield.fill", tint: .blue),
+            (key: "ayuSyncAutoSync", titleKey: "Ayu.Pro.AyuSync.AutoSync", symbol: "arrow.triangle.2.circlepath.icloud.fill", tint: .blue),
+        ],
+        footerKey: "Ayu.Pro.AyuSync.Footer"
+    )
 }
 
 private func ayuGramPassportController(context: AccountContext) -> ViewController {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    return textAlertController(context: context, title: i18n("Ayu.Pro.Passport", presentationData.strings.baseLanguageCode), text: i18n("Ayu.Pro.Passport.ComingSoon", presentationData.strings.baseLanguageCode), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+    return ayuProSimpleSettingsController(
+        context: context,
+        titleKey: "Ayu.Pro.Passport.Manager",
+        rows: [
+            (key: "passportEncryptedStorage", titleKey: "Ayu.Pro.Passport.EncryptedStorage", symbol: "lock.fill", tint: .purple),
+            (key: "passportAutoFill", titleKey: "Ayu.Pro.Passport.AutoFill", symbol: "text.cursor", tint: .purple),
+            (key: "passportShowInMenu", titleKey: "Ayu.Pro.Passport.ShowInMenu", symbol: "list.bullet.rectangle", tint: .purple),
+        ],
+        footerKey: "Ayu.Pro.Passport.Footer"
+    )
 }
 
 private func ayuGramAdvancedPrivacyController(context: AccountContext) -> ViewController {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    return textAlertController(context: context, title: i18n("Ayu.Pro.Privacy", presentationData.strings.baseLanguageCode), text: i18n("Ayu.Pro.Privacy.ComingSoon", presentationData.strings.baseLanguageCode), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+    return ayuProSimpleSettingsController(
+        context: context,
+        titleKey: "Ayu.Pro.Privacy.Settings",
+        rows: [
+            (key: "advancedPrivacyAntiFingerprint", titleKey: "Ayu.Pro.AdvancedPrivacy.AntiFingerprint", symbol: "fingerprint", tint: .gray),
+            (key: "advancedPrivacyRandomizeTiming", titleKey: "Ayu.Pro.AdvancedPrivacy.RandomizeTiming", symbol: "clock.fill", tint: .gray),
+            (key: "advancedPrivacyFakeBattery", titleKey: "Ayu.Pro.AdvancedPrivacy.FakeBattery", symbol: "battery.100.fill", tint: .gray),
+            (key: "advancedPrivacyFakeLocation", titleKey: "Ayu.Pro.AdvancedPrivacy.FakeLocation", symbol: "location.fill", tint: .gray),
+            (key: "advancedPrivacyBlockTrackers", titleKey: "Ayu.Pro.AdvancedPrivacy.BlockTrackers", symbol: "hand.raised.fill", tint: .gray),
+            (key: "advancedPrivacyClearCacheOnExit", titleKey: "Ayu.Pro.AdvancedPrivacy.ClearCacheOnExit", symbol: "trash.fill", tint: .gray),
+            (key: "advancedPrivacySecureKeyboard", titleKey: "Ayu.Pro.AdvancedPrivacy.SecureKeyboard", symbol: "keyboard.fill", tint: .gray),
+        ],
+        footerKey: "Ayu.Pro.Privacy.Footer"
+    )
 }
 
 private func ayuGramMediaToolsController(context: AccountContext) -> ViewController {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    return textAlertController(context: context, title: i18n("Ayu.Pro.Media", presentationData.strings.baseLanguageCode), text: i18n("Ayu.Pro.Media.ComingSoon", presentationData.strings.baseLanguageCode), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+    return ayuProSimpleSettingsController(
+        context: context,
+        titleKey: "Ayu.Pro.Media.Settings",
+        rows: [
+            (key: "mediaToolsAutoSave", titleKey: "Ayu.Pro.Media.AutoSave", symbol: "arrow.down.circle.fill", tint: .green),
+            (key: "mediaToolsCompressImages", titleKey: "Ayu.Pro.Media.CompressImages", symbol: "compress.fill", tint: .green),
+            (key: "mediaToolsConvertHeic", titleKey: "Ayu.Pro.Media.ConvertHeic", symbol: "photo.fill", tint: .green),
+            (key: "mediaToolsRemoveMetadata", titleKey: "Ayu.Pro.Media.RemoveMetadata", symbol: "tag.fill", tint: .green),
+            (key: "mediaToolsBatchDownload", titleKey: "Ayu.Pro.Media.BatchDownload", symbol: "square.stack.3dl.fill", tint: .green),
+        ],
+        footerKey: "Ayu.Pro.Media.Footer"
+    )
 }
 
 private func ayuGramNotificationCenterController(context: AccountContext) -> ViewController {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    return textAlertController(context: context, title: i18n("Ayu.Pro.Notifications", presentationData.strings.baseLanguageCode), text: i18n("Ayu.Pro.Notifications.ComingSoon", presentationData.strings.baseLanguageCode), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+    return ayuProSimpleSettingsController(
+        context: context,
+        titleKey: "Ayu.Pro.Notifications.Settings",
+        rows: [
+            (key: "notificationCenterGroupByChat", titleKey: "Ayu.Pro.Notifications.GroupByChat", symbol: "bubble.left.and.bubble.right", tint: .orange),
+            (key: "notificationCenterShowPreview", titleKey: "Ayu.Pro.Notifications.ShowPreview", symbol: "eye.fill", tint: .orange),
+            (key: "notificationCenterQuickReply", titleKey: "Ayu.Pro.Notifications.QuickReply", symbol: "arrowshape.turn.up.right.fill", tint: .orange),
+            (key: "notificationCenterMarkRead", titleKey: "Ayu.Pro.Notifications.MarkRead", symbol: "checkmark.circle.fill", tint: .orange),
+            (key: "notificationCenterBadgeCount", titleKey: "Ayu.Pro.Notifications.BadgeCount", symbol: "number.circle.fill", tint: .orange),
+        ],
+        footerKey: "Ayu.Pro.Notifications.Footer"
+    )
 }
 
 private func ayuGramChatEnhancementController(context: AccountContext) -> ViewController {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    return textAlertController(context: context, title: i18n("Ayu.Pro.ChatEnhancements", presentationData.strings.baseLanguageCode), text: i18n("Ayu.Pro.ChatEnhancements.ComingSoon", presentationData.strings.baseLanguageCode), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+    return ayuProSimpleSettingsController(
+        context: context,
+        titleKey: "Ayu.Pro.ChatEnhancements.Settings",
+        rows: [
+            (key: "chatEnhancementsPinToTop", titleKey: "Ayu.Pro.ChatEnhancements.PinToTop", symbol: "pin.fill", tint: .blue),
+            (key: "chatEnhancementsSwipeActions", titleKey: "Ayu.Pro.ChatEnhancements.SwipeActions", symbol: "arrow.backward", tint: .blue),
+            (key: "chatEnhancementsLongPressMenu", titleKey: "Ayu.Pro.ChatEnhancements.LongPressMenu", symbol: "touch.fill", tint: .blue),
+            (key: "chatEnhancementsBubbleStyles", titleKey: "Ayu.Pro.ChatEnhancements.BubbleStyles", symbol: "bubble.right.fill", tint: .blue),
+            (key: "chatEnhancementsMessageTranslation", titleKey: "Ayu.Pro.ChatEnhancements.MessageTranslation", symbol: "translate", tint: .blue),
+            (key: "chatEnhancementsLinkPreview", titleKey: "Ayu.Pro.ChatEnhancements.LinkPreview", symbol: "link.circle.fill", tint: .blue),
+            (key: "chatEnhancementsRichFormatting", titleKey: "Ayu.Pro.ChatEnhancements.RichFormatting", symbol: "textformat", tint: .blue),
+            (key: "chatEnhancementsCodeBlocks", titleKey: "Ayu.Pro.ChatEnhancements.CodeBlocks", symbol: "curlybraces", tint: .blue),
+            (key: "chatEnhancementsMathRendering", titleKey: "Ayu.Pro.ChatEnhancements.MathRendering", symbol: "function", tint: .blue),
+            (key: "chatEnhancementsMessageThreading", titleKey: "Ayu.Pro.ChatEnhancements.MessageThreading", symbol: "arrow.turn.up.left.fill", tint: .blue),
+        ],
+        footerKey: "Ayu.Pro.ChatEnhancements.Footer"
+    )
 }
 
 private func ayuGramPerformanceController(context: AccountContext) -> ViewController {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    return textAlertController(context: context, title: i18n("Ayu.Pro.Performance", presentationData.strings.baseLanguageCode), text: i18n("Ayu.Pro.Performance.ComingSoon", presentationData.strings.baseLanguageCode), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+    return ayuProSimpleSettingsController(
+        context: context,
+        titleKey: "Ayu.Pro.Performance.Settings",
+        rows: [
+            (key: "performanceLimitFPS", titleKey: "Ayu.Pro.Performance.LimitFPS", symbol: "speedometer", tint: .green),
+            (key: "performanceReduceAnimations", titleKey: "Ayu.Pro.Performance.ReduceAnimations", symbol: "tortoise.fill", tint: .green),
+            (key: "performanceLowDataMode", titleKey: "Ayu.Pro.Performance.LowDataMode", symbol: "arrow.down.circle.dotted", tint: .green),
+            (key: "performancePreloadMedia", titleKey: "Ayu.Pro.Performance.PreloadMedia", symbol: "arrow.down.circle.fill", tint: .green),
+            (key: "performanceBackgroundRefresh", titleKey: "Ayu.Pro.Performance.BackgroundRefresh", symbol: "arrow.counterclockwise", tint: .green),
+        ],
+        footerKey: "Ayu.Pro.Performance.Footer"
+    )
 }
 
 private func ayuGramDeveloperController(context: AccountContext) -> ViewController {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    return textAlertController(context: context, title: i18n("Ayu.Pro.Developer", presentationData.strings.baseLanguageCode), text: i18n("Ayu.Pro.Developer.ComingSoon", presentationData.strings.baseLanguageCode), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+    return ayuProSimpleSettingsController(
+        context: context,
+        titleKey: "Ayu.Pro.Developer.Settings",
+        rows: [
+            (key: "developerShowDebugMenu", titleKey: "Ayu.Pro.Developer.ShowDebugMenu", symbol: "ladybug.fill", tint: .gray),
+            (key: "developerNetworkInspector", titleKey: "Ayu.Pro.Developer.NetworkInspector", symbol: "network.fill", tint: .gray),
+            (key: "developerUIInspector", titleKey: "Ayu.Pro.Developer.UIInspector", symbol: "eyedropper.full", tint: .gray),
+            (key: "developerPerformanceMonitor", titleKey: "Ayu.Pro.Developer.PerformanceMonitor", symbol: "chart.bar.fill", tint: .gray),
+            (key: "developerCrashReporter", titleKey: "Ayu.Pro.Developer.CrashReporter", symbol: "exclamationmark.triangle.fill", tint: .gray),
+        ],
+        footerKey: "Ayu.Pro.Developer.Footer"
+    )
 }

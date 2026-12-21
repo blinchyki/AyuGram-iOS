@@ -1960,3 +1960,124 @@
 "Ayu.Pro.ChatEnhancements.ComingSoon" = "Chat Enhancements settings coming soon. The framework is ready.";
 "Ayu.Pro.Performance.ComingSoon" = "Performance settings coming soon. The framework is ready.";
 "Ayu.Pro.Developer.ComingSoon" = "Developer settings coming soon. The framework is ready.";
+
+// MARK: - Sub-toggle keys
+
+"Ayu.Pro.DoubleBottom.Biometry" = "Biometry";
+
+// Spy Mode
+"Ayu.Pro.SpyMode.HideOnline" = "Hide Online Status";
+"Ayu.Pro.SpyMode.HideTyping" = "Hide Typing";
+"Ayu.Pro.SpyMode.HideRead" = "Hide Read Receipts";
+"Ayu.Pro.SpyMode.HideRecording" = "Hide Recording";
+"Ayu.Pro.SpyMode.HideScreenshot" = "Hide Screenshot";
+"Ayu.Pro.SpyMode.AutoRead" = "Auto Read";
+"Ayu.Pro.SpyMode.StealthMedia" = "Stealth Media";
+
+// Auto-Translate
+"Ayu.Pro.Translate.IncomingOnly" = "Incoming Only";
+"Ayu.Pro.Translate.ShowOriginal" = "Show Original";
+
+// Voice Changer
+"Ayu.Pro.VoiceChanger.ApplyToVoiceMessages" = "Apply to Voice Messages";
+"Ayu.Pro.VoiceChanger.ApplyToCalls" = "Apply to Calls";
+
+// Gravity UI
+"Ayu.Pro.GravityUI.Animations" = "Animations";
+"Ayu.Pro.GravityUI.Parallax" = "Parallax";
+"Ayu.Pro.GravityUI.ReduceMotion" = "Reduce Motion";
+
+// Duck Mode
+"Ayu.Pro.DuckMode.AutoLock" = "Auto Lock";
+"Ayu.Pro.DuckMode.ShowFakeContent" = "Show Fake Content";
+"Ayu.Pro.DuckMode.HideNotifications" = "Hide Notifications";
+
+// Anti-Delete / Anti-Edit
+"Ayu.Pro.AntiDelete.ShowDeleted" = "Show Deleted";
+"Ayu.Pro.AntiDelete.Notify" = "Notify on Delete";
+"Ayu.Pro.AntiDelete.SaveMedia" = "Save Media";
+"Ayu.Pro.AntiEdit.ShowOriginal" = "Show Original";
+"Ayu.Pro.AntiEdit.Notify" = "Notify on Edit";
+
+// Chat Lock
+"Ayu.Pro.ChatLock.Biometry" = "Biometry";
+"Ayu.Pro.ChatLock.HiddenFromRecents" = "Hidden from Recents";
+"Ayu.Pro.ChatLock.HiddenFromSearch" = "Hidden from Search";
+"Ayu.Pro.ChatLock.ShowInHiddenSection" = "Show in Hidden Section";
+
+// Scheduler
+"Ayu.Pro.Scheduler.ShowInMenu" = "Show in Menu";
+"Ayu.Pro.Scheduler.Recurring" = "Recurring Messages";
+
+// Custom Themes
+"Ayu.Pro.Themes.AutoSwitch" = "Auto Switch";
+
+// Advanced Folders
+"Ayu.Pro.Folders.Nested" = "Nested Folders";
+"Ayu.Pro.Folders.AutoSort" = "Auto Sort";
+"Ayu.Pro.Folders.ShowCounts" = "Show Counts";
+
+// User Scripts
+"Ayu.Pro.Scripts.AutoRun" = "Auto Run";
+"Ayu.Pro.Scripts.Sandboxed" = "Sandboxed";
+"Ayu.Pro.Scripts.AllowNetwork" = "Allow Network";
+"Ayu.Pro.Scripts.AllowStorage" = "Allow Storage";
+"Ayu.Pro.Scripts.MarketplaceEnabled" = "Marketplace";
+
+// AyuSync
+"Ayu.Pro.AyuSync.EndToEndEncryption" = "End-to-End Encryption";
+"Ayu.Pro.AyuSync.AutoSync" = "Auto Sync";
+
+// Telegram Passport
+"Ayu.Pro.Passport.EncryptedStorage" = "Encrypted Storage";
+"Ayu.Pro.Passport.AutoFill" = "Auto Fill";
+"Ayu.Pro.Passport.ShowInMenu" = "Show in Menu";
+
+// Advanced Privacy
+"Ayu.Pro.AdvancedPrivacy.AntiFingerprint" = "Anti-Fingerprinting";
+"Ayu.Pro.AdvancedPrivacy.RandomizeTiming" = "Randomize Timing";
+"Ayu.Pro.AdvancedPrivacy.FakeBattery" = "Fake Battery";
+"Ayu.Pro.AdvancedPrivacy.FakeLocation" = "Fake Location";
+"Ayu.Pro.AdvancedPrivacy.BlockTrackers" = "Block Trackers";
+"Ayu.Pro.AdvancedPrivacy.ClearCacheOnExit" = "Clear Cache on Exit";
+"Ayu.Pro.AdvancedPrivacy.SecureKeyboard" = "Secure Keyboard";
+
+// Media Tools
+"Ayu.Pro.Media.AutoSave" = "Auto Save";
+"Ayu.Pro.Media.CompressImages" = "Compress Images";
+"Ayu.Pro.Media.ConvertHeic" = "Convert HEIC";
+"Ayu.Pro.Media.RemoveMetadata" = "Remove Metadata";
+"Ayu.Pro.Media.BatchDownload" = "Batch Download";
+
+// Notification Center
+"Ayu.Pro.Notifications.GroupByChat" = "Group by Chat";
+"Ayu.Pro.Notifications.ShowPreview" = "Show Preview";
+"Ayu.Pro.Notifications.QuickReply" = "Quick Reply";
+"Ayu.Pro.Notifications.MarkRead" = "Mark Read";
+"Ayu.Pro.Notifications.BadgeCount" = "Badge Count";
+
+// Chat Enhancements
+"Ayu.Pro.ChatEnhancements.PinToTop" = "Pin to Top";
+"Ayu.Pro.ChatEnhancements.SwipeActions" = "Swipe Actions";
+"Ayu.Pro.ChatEnhancements.LongPressMenu" = "Long Press Menu";
+"Ayu.Pro.ChatEnhancements.BubbleStyles" = "Bubble Styles";
+"Ayu.Pro.ChatEnhancements.MessageTranslation" = "Message Translation";
+"Ayu.Pro.ChatEnhancements.LinkPreview" = "Link Preview";
+"Ayu.Pro.ChatEnhancements.RichFormatting" = "Rich Formatting";
+"Ayu.Pro.ChatEnhancements.CodeBlocks" = "Code Blocks";
+"Ayu.Pro.ChatEnhancements.MathRendering" = "Math Rendering";
+"Ayu.Pro.ChatEnhancements.MessageThreading" = "Message Threading";
+
+// Performance
+"Ayu.Pro.Performance.LimitFPS" = "Limit FPS";
+"Ayu.Pro.Performance.ReduceAnimations" = "Reduce Animations";
+"Ayu.Pro.Performance.LowDataMode" = "Low Data Mode";
+"Ayu.Pro.Performance.PreloadMedia" = "Preload Media";
+"Ayu.Pro.Performance.BackgroundRefresh" = "Background Refresh";
+
+// Developer
+"Ayu.Pro.Developer.ShowDebugMenu" = "Debug Menu";
+"Ayu.Pro.Developer.NetworkInspector" = "Network Inspector";
+"Ayu.Pro.Developer.UIInspector" = "UI Inspector";
+"Ayu.Pro.Developer.PerformanceMonitor" = "Performance Monitor";
+"Ayu.Pro.Developer.CrashReporter" = "Crash Reporter";

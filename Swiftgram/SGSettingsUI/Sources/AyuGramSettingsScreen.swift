@@ -1343,8 +1343,18 @@ public func ayuGramDeepLinksController(context: AccountContext) -> ViewControlle
 }
 
 private func ayuGramDeveloperController(context: AccountContext) -> ViewController {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    return textAlertController(context: context, title: i18n("Ayu.Pro.Developer", presentationData.strings.baseLanguageCode), text: i18n("Ayu.Pro.Developer.ComingSoon", presentationData.strings.baseLanguageCode), actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})])
+    return ayuProSimpleSettingsController(
+        context: context,
+        titleKey: "Ayu.Pro.Developer.Settings",
+        rows: [
+            (key: "developerShowDebugMenu", titleKey: "Ayu.Pro.Developer.ShowDebugMenu", symbol: "ladybug.fill", tint: .gray),
+            (key: "developerNetworkInspector", titleKey: "Ayu.Pro.Developer.NetworkInspector", symbol: "network.fill", tint: .gray),
+            (key: "developerUIInspector", titleKey: "Ayu.Pro.Developer.UIInspector", symbol: "eyedropper.full", tint: .gray),
+            (key: "developerPerformanceMonitor", titleKey: "Ayu.Pro.Developer.PerformanceMonitor", symbol: "chart.bar.fill", tint: .gray),
+            (key: "developerCrashReporter", titleKey: "Ayu.Pro.Developer.CrashReporter", symbol: "exclamationmark.triangle.fill", tint: .gray),
+        ],
+        footerKey: "Ayu.Pro.Developer.Footer"
+    )
 }
 
 private func ayuPowerRuleMeta(_ rule: AyuGramPowerRule) -> (symbol: String, tint: AyuScreenTint, titleKey: String, infoKey: String) {
